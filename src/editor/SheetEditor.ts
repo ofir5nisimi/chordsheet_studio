@@ -4,7 +4,7 @@ import { EditorState, Plugin, TextSelection, type Command, type Transaction } fr
 import { EditorView, type NodeView } from 'prosemirror-view';
 import { guessKey, keyName, normalizeChord, songUsesFlats, transposeChord } from '../music/chord';
 import { chordType, FONT_MIN, lineType, newId, schema, SPACING_MAX, settingsOf, type LineKind, type SongSettings } from '../song/schema';
-import { columnLeft, columnWidth, flow, MARGIN, PAGE_H, PAGE_W } from './flow';
+import { columnLeft, columnWidth, flow, MARGIN, PAGE_H, PAGE_W, type Slot } from './flow';
 import { clusters, isRtlText, type Cluster } from './measure';
 import { CHORD_EDIT, CHORDS_HELD, chordsIn, songPlugins, type ChordAt } from './plugins';
 
@@ -28,6 +28,8 @@ const CHORD_BAND = 1.12;
 const TITLE_ROW = 34;
 const ARTIST_ROW = 22;
 const HEADER_SPACE = 14;
+/** Room for the new column label when columns are shown one below the other. */
+const READING_BREAK = 26;
 
 /** A block of text and where it sits. All positions are sheet pixels at 100% zoom. */
 export interface Box {
@@ -56,6 +58,17 @@ export interface Layout {
   boxes: Box[];
   chords: ChordBox[];
   headerHeight: number;
+  /** False for the single wide column that small screens show instead of the pages. */
+  paper: boolean;
+  width: number;
+  height: number;
+}
+
+/** One column that fills a small screen, in sheet pixels. */
+export interface Reading {
+  width: number;
+  margin: number;
+  minHeight: number;
 }
 
 /** A spot above a row of text: the exact x that was pointed at. */
@@ -91,6 +104,8 @@ export interface EditorSnapshot {
   lineKind: LineKind | null;
   /** Position of the line the cursor is in. */
   cursorLine: number | null;
+  /** The lines the text selection touches. */
+  selected: number[];
   songKey: string | null;
   usedChords: string[];
   canPasteChords: boolean;
@@ -133,6 +148,8 @@ export class SheetEditor {
   private readonly listeners = new Set<() => void>();
   private snapshot!: EditorSnapshot;
   private scale = 1;
+  private reading: Reading | null = null;
+  private counted: { doc: Node; pages: number } | null = null;
   private mode: Mode = 'text';
   private selectedChord: string | null = null;
   private picker: Picker | null = null;
@@ -222,10 +239,22 @@ export class SheetEditor {
     this.refresh();
   }
 
-  setScale(scale: number) {
+  /** `reading` replaces the pages with one column. Print and PDF are always made from the pages. */
+  setView(scale: number, reading: Reading | null) {
     this.scale = scale;
+    this.reading = reading;
     this.refresh();
   }
+
+  /** Number of printed pages, also while the pages are not shown. */
+  countPages = (): number => {
+    if (!this.reading) return this.snapshot.layout.pages;
+    if (this.counted?.doc !== this.doc) {
+      this.counted = { doc: this.doc, pages: this.arrange(this.settings, true).pages };
+      this.arrange(this.settings);
+    }
+    return this.counted.pages;
+  };
 
   setPlaceholders(placeholders: { title: string; artist: string; line: string }) {
     this.placeholders = placeholders;
@@ -264,6 +293,7 @@ export class SheetEditor {
       canRedo: redoDepth(state) > 0,
       lineKind: line.type === lineType ? line.attrs.kind : null,
       cursorLine: line.type === lineType ? state.selection.$from.before() : null,
+      selected: this.selectedLines().map((l) => l.pos),
       songKey: key && keyName(key),
       usedChords: [...new Set(shown)],
       canPasteChords: this.copied.length > 0,
@@ -280,10 +310,13 @@ export class SheetEditor {
   }
 
   /** Places every block on the pages, then reads back where the chords' letters ended up. */
-  private arrange(settings: SongSettings): Layout {
+  private arrange(settings: SongSettings, paper = !this.reading): Layout {
     const { fontSize, columns, dir, transpose } = settings;
     const root = this.view.dom as HTMLElement;
-    const width = columnWidth(columns);
+    const { reading } = this;
+    const margin = paper ? MARGIN : reading!.margin;
+    const fullWidth = (paper ? PAGE_W : reading!.width) - 2 * margin;
+    const width = paper ? columnWidth(columns) : fullWidth;
     const blocks: { dom: HTMLElement; node: Node; pos: number; rowHeight: number; space: number; hasChords: boolean; hasWords: boolean }[] = [];
     root.dir = dir;
     root.style.fontSize = `${fontSize}px`;
@@ -302,7 +335,7 @@ export class SheetEditor {
           ? fontSize * EMPTY_ROW - (givesSpace ? chordSpace(fontSize) : 0)
           : fontSize * TEXT_ROW + (hasChords ? chordSpace(fontSize) : 0);
       blocks.push({ dom, node, pos, rowHeight, hasChords, hasWords, space: isLine && node.attrs.kind === 'section' ? fontSize * SECTION_SPACE : 0 });
-      dom.style.width = `${isLine ? width : PAGE_W - 2 * MARGIN}px`;
+      dom.style.width = `${isLine ? width : fullWidth}px`;
       dom.style.lineHeight = `${rowHeight}px`;
       const hint = isLine ? (this.doc.childCount === 3 ? this.placeholders.line : '') : this.placeholders[node.type.name as 'title' | 'artist'];
       if (dom.dataset.placeholder !== hint) dom.dataset.placeholder = hint;
@@ -310,24 +343,31 @@ export class SheetEditor {
 
     const rows = blocks.map((b) => Math.max(1, Math.round(b.dom.getBoundingClientRect().height / this.scale / b.rowHeight)));
     const headerHeight = rows[0] * TITLE_ROW + rows[1] * ARTIST_ROW + HEADER_SPACE;
-    const { slots, pages } = flow(
-      blocks.slice(2).map((b, i) => ({
-        height: rows[i + 2] * b.rowHeight + b.space,
-        columnBreak: b.node.attrs.columnBreak,
-        keepWithNext: b.node.attrs.kind === 'section',
-      })),
-      columns,
-      headerHeight,
-    );
+    const items = blocks.slice(2).map((b, i) => ({
+      height: rows[i + 2] * b.rowHeight + b.space,
+      columnBreak: b.node.attrs.columnBreak,
+      keepWithNext: b.node.attrs.kind === 'section',
+    }));
+    let bottom = margin + headerHeight;
+    const { slots, pages } = paper
+      ? flow(items, columns, headerHeight)
+      : {
+          pages: 1,
+          slots: items.map((item): Slot => {
+            const y = bottom + (item.columnBreak ? READING_BREAK : 0);
+            bottom = y + item.height;
+            return { page: 0, column: 0, y };
+          }),
+        };
 
     const boxes = blocks.map((b, i): Box => {
       const base = { pos: b.pos, rows: rows[i], rowHeight: b.rowHeight, hasChords: b.hasChords, hasWords: b.hasWords };
       if (i < 2) {
-        const y = MARGIN + (i ? rows[0] * TITLE_ROW : 0);
-        return { ...base, page: 0, column: -1, x: MARGIN, y, width: PAGE_W - 2 * MARGIN, isLine: false };
+        const y = margin + (i ? rows[0] * TITLE_ROW : 0);
+        return { ...base, page: 0, column: -1, x: margin, y, width: fullWidth, isLine: false };
       }
       const slot = slots[i - 2];
-      return { ...base, page: slot.page, column: slot.column, x: columnLeft(slot.column, columns, dir), y: pageTop(slot.page) + slot.y + b.space, width, isLine: true };
+      return { ...base, page: slot.page, column: slot.column, x: paper ? columnLeft(slot.column, columns, dir) : margin, y: pageTop(slot.page) + slot.y + b.space, width, isLine: true };
     });
     boxes.forEach((box, i) => {
       const { style } = blocks[i].dom;
@@ -336,7 +376,8 @@ export class SheetEditor {
       // Text is centred in its row by the browser. With chords it belongs at the bottom of the row.
       style.top = `${box.y + (box.hasChords && box.hasWords ? chordSpace(fontSize) / 2 : 0)}px`;
     });
-    root.style.height = `${sheetHeight(pages)}px`;
+    const height = paper ? sheetHeight(pages) : Math.max(bottom + 6 * fontSize, reading!.minHeight);
+    root.style.height = `${height}px`;
 
     const origin = this.sheet.getBoundingClientRect();
     const flats = songUsesFlats(chordsIn(this.doc).map((c) => c.symbol), transpose);
@@ -356,7 +397,7 @@ export class SheetEditor {
         });
       });
     });
-    return { pages, boxes, chords, headerHeight };
+    return { pages, boxes, chords, headerHeight, paper, width: paper ? PAGE_W : reading!.width, height };
   }
 
   private rowAt = (box: Box, y: number) => Math.min(box.rows - 1, Math.max(0, Math.floor((y - box.y) / box.rowHeight)));
@@ -434,7 +475,8 @@ export class SheetEditor {
   /** The empty column under a point, counted from the last column that has text. 0 when there is none. */
   private emptyColumnAt(x: number, y: number): number {
     const { columns, dir } = this.settings;
-    const { boxes, headerHeight } = this.snapshot.layout;
+    const { boxes, headerHeight, paper } = this.snapshot.layout;
+    if (!paper) return 0;
     const last = boxes[boxes.length - 1];
     const top = pageTop(last.page) + MARGIN + (last.page ? 0 : headerHeight);
     if (y < top - 4 || y > pageTop(last.page) + PAGE_H) return 0;
@@ -510,6 +552,17 @@ export class SheetEditor {
     this.picker = { spot: { pos: spot.pos, row: spot.row, x: spot.x, y: spot.y }, editing, initial };
     this.selectedChord = editing;
     this.emit();
+  }
+
+  /** Selects the line under the pointer and asks for a chord at that exact point. */
+  openPickerAt(clientX: number, clientY: number) {
+    const pointed = this.spotAt(clientX, clientY);
+    if (!pointed) return;
+    const { state } = this.view;
+    const cursor = this.cursorIn(this.boxOf(pointed.pos), pointed.row, pointed.x);
+    this.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, cursor)));
+    // Leaving the line before can change it, so the spot is read again.
+    this.openPicker(this.spotAt(clientX, clientY) ?? pointed);
   }
 
   closePicker() {
@@ -945,14 +998,19 @@ export class SheetEditor {
   }
 
   /**
-   * Sets the space between the letters of a line. Chords stay on their letters.
+   * Sets the space between the letters of lines. Chords stay on their letters.
    * `joinWith` makes several small steps one undo.
    */
-  setSpacing(line: number, spacing: number, joinWith?: Transaction): Transaction {
+  setSpacing(lines: number[], spacing: number, joinWith?: Transaction): Transaction {
     const value = Math.round(Math.min(SPACING_MAX, Math.max(0, spacing)) * 100) / 100;
-    const tr = this.view.state.tr.setNodeAttribute(line, 'spacing', value);
+    const { tr } = this.view.state;
+    for (const line of lines) tr.setNodeAttribute(line, 'spacing', value);
     this.dispatchChords(tr, joinWith);
     return tr;
+  }
+
+  removeColumnBreak(line: number) {
+    this.view.dispatch(closeHistory(this.view.state.tr).setNodeAttribute(line, 'columnBreak', false));
   }
 
   toggleSection() {
@@ -988,8 +1046,8 @@ export class SheetEditor {
   fitOnePage(): boolean {
     const { settings } = this;
     let size = settings.fontSize;
-    while (size > FONT_MIN && this.arrange({ ...settings, fontSize: size }).pages > 1) size -= 0.5;
-    const fits = this.arrange({ ...settings, fontSize: size }).pages === 1;
+    while (size > FONT_MIN && this.arrange({ ...settings, fontSize: size }, true).pages > 1) size -= 0.5;
+    const fits = this.arrange({ ...settings, fontSize: size }, true).pages === 1;
     if (fits && size !== settings.fontSize) this.set({ fontSize: size });
     else this.refresh();
     return fits;

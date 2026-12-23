@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Transaction } from 'prosemirror-state';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardPaste, Copy, Minus, Plus, UnfoldHorizontal } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
 import { SPACING_MAX } from '../song/schema';
+import { SPACING_STEP, useEditor, useSpacing } from './hooks';
 import type { Strings } from './strings';
-
-const STEP = 0.05;
 
 /** Buttons to copy and paste the chords of one line and to space its letters, beside the line under the pointer or the cursor. */
 export function LineTools({ editor, scale, t, onToast }: { editor: SheetEditor; scale: number; t: Strings; onToast: (text: string) => void }) {
-  const { doc, layout, settings, picker, cursorLine, canPasteChords } = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+  const { doc, layout, settings, picker, cursorLine, canPasteChords } = useEditor(editor);
   const [pointed, setPointed] = useState<number | null>(null);
   const [spacingLine, setSpacingLine] = useState<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -87,22 +85,8 @@ interface SpacingProps {
 /** Slider, buttons and mouse wheel for the space between the letters of one line. All changes until it closes are one undo. */
 function Spacing({ editor, line, value, t, style, onClose }: SpacingProps) {
   const root = useRef<HTMLDivElement>(null);
-  const first = useRef<Transaction | undefined>(undefined);
-  const current = useRef(value);
-  useEffect(() => {
-    current.current = value;
-  }, [value]);
-
-  const set = useCallback(
-    (next: number) => {
-      const spacing = Math.min(SPACING_MAX, Math.max(0, Math.round(next / STEP) * STEP));
-      if (Math.abs(spacing - current.current) < STEP / 2) return;
-      current.current = spacing;
-      const tr = editor.setSpacing(line, spacing, first.current);
-      first.current ??= tr;
-    },
-    [editor, line],
-  );
+  const lines = useMemo(() => [line], [line]);
+  const { set, step } = useSpacing(editor, lines, value);
 
   useEffect(() => {
     const el = root.current!;
@@ -113,7 +97,7 @@ function Spacing({ editor, line, value, t, style, onClose }: SpacingProps) {
     el.style.transform = `translate(${dx}px, ${Math.min(0, area.bottom - 8 - r.bottom)}px)`;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      set(current.current - Math.sign(e.deltaY) * STEP);
+      if (e.deltaY) step(e.deltaY < 0 ? 1 : -1);
     };
     const onDown = (e: Event) => {
       if (!(e.target as Element).closest('.spacing, .line-tools')) onClose();
@@ -131,14 +115,14 @@ function Spacing({ editor, line, value, t, style, onClose }: SpacingProps) {
       el.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onDown, true);
     };
-  }, [editor, onClose, set]);
+  }, [editor, onClose, step]);
 
   return (
     <div ref={root} className="spacing" role="dialog" aria-label={t.spacing} dir={t.dir} style={style}>
       <div className="spacing-row">
-        <button className="icon" title={t.lessSpace} aria-label={t.lessSpace} disabled={value <= 0} onClick={() => set(value - STEP)}><Minus /></button>
-        <input type="range" min={0} max={SPACING_MAX} step={STEP} value={value} aria-label={t.spacing} onChange={(e) => set(Number(e.target.value))} />
-        <button className="icon" title={t.moreSpace} aria-label={t.moreSpace} disabled={value >= SPACING_MAX} onClick={() => set(value + STEP)}><Plus /></button>
+        <button className="icon" title={t.lessSpace} aria-label={t.lessSpace} disabled={value <= 0} onClick={() => step(-1)}><Minus /></button>
+        <input type="range" min={0} max={SPACING_MAX} step={SPACING_STEP} value={value} aria-label={t.spacing} onChange={(e) => set(Number(e.target.value))} />
+        <button className="icon" title={t.moreSpace} aria-label={t.moreSpace} disabled={value >= SPACING_MAX} onClick={() => step(1)}><Plus /></button>
       </div>
       <button disabled={value === 0} onClick={() => set(0)}>{t.noSpace}</button>
     </div>

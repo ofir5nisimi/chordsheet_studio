@@ -95,15 +95,14 @@ test('work is saved while typing and is there after a refresh', async ({ app }) 
 test('songs are listed, opened, deleted and brought back', async ({ app }) => {
   await openSong(app, { title: 'שיר א', lines: ['א'] });
   await openSong(app, { title: 'שיר ב', lines: ['ב'] });
-  await app.getByRole('button', { name: 'השירים שלי' }).click();
-  await expect(app.locator('.library li')).toHaveCount(2);
-  await app.locator('.library .song', { hasText: 'שיר א' }).click();
+  await expect(app.locator('.songs li')).toHaveCount(2);
+  await app.locator('.songs .song', { hasText: 'שיר א' }).click();
   await expect(app.locator('.block.title')).toHaveText('שיר א');
-  await app.getByRole('button', { name: 'השירים שלי' }).click();
   await app.getByRole('button', { name: 'מחיקה: שיר א' }).click();
-  await expect(app.locator('.library li')).toHaveCount(1);
+  await expect(app.locator('.songs .song', { hasText: 'שיר א' })).toHaveCount(0);
   await app.getByRole('button', { name: 'ביטול המחיקה' }).click();
-  await expect(app.locator('.library li')).toHaveCount(2);
+  await expect(app.locator('.songs .song', { hasText: 'שיר א' })).toHaveCount(1);
+  await expect(app.locator('.songs .song', { hasText: 'שיר ב' })).toHaveCount(1);
 });
 
 test('a broken file is refused and the open song is untouched', async ({ app }) => {

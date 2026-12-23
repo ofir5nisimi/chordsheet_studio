@@ -12,7 +12,7 @@ export interface StoredSong {
   doc: unknown;
 }
 
-const PREFIX = 'chordsheet:song:';
+export const PREFIX = 'chordsheet:song:';
 const CURRENT = 'chordsheet:current';
 const LEGACY = 'guitar-chords-documents';
 
@@ -61,6 +61,38 @@ const FORMAT = 'chordsheet-studio';
 
 export const toFile = (doc: Node) => JSON.stringify({ format: FORMAT, version: 2, song: doc.toJSON() }, null, 1);
 
+/** All songs in one file. */
+export const toBackup = (songs: StoredSong[]) => JSON.stringify({ format: FORMAT, version: 2, songs });
+
+/** The songs of a backup file, or null when the file is something else. Damaged songs are left out. */
+export function readBackup(text: string): StoredSong[] | null {
+  const json = JSON.parse(text);
+  if (json?.format !== FORMAT || !Array.isArray(json.songs)) return null;
+  return (json.songs as StoredSong[]).filter((song) => {
+    try {
+      return typeof song.id === 'string' && !!readSong(song.doc);
+    } catch (error) {
+      console.error('Skipped a damaged song', error);
+      return false;
+    }
+  });
+}
+
+/** Adds the songs of a backup. Nothing is overwritten: a song that is different here is added as another one. */
+export function restoreBackup(songs: StoredSong[]): number {
+  let count = 0;
+  for (const song of songs) {
+    const doc = readSong(song.doc);
+    const mine = loadSong(song.id);
+    if (mine && JSON.stringify(mine.doc) === JSON.stringify(doc.toJSON())) continue;
+    const id = mine ? newId() : song.id;
+    const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : Date.now());
+    restoreSong({ id, title: doc.child(0).textContent.trim(), artist: doc.child(1).textContent.trim(), createdAt: number(song.createdAt), updatedAt: number(song.updatedAt), doc: doc.toJSON() });
+    count++;
+  }
+  return count;
+}
+
 /** Reads a song file, new or old. Throws when it is neither. */
 export function fromFile(text: string): Node {
   const json = JSON.parse(text);
@@ -69,7 +101,7 @@ export function fromFile(text: string): Node {
   return readSong(json.song);
 }
 
-export function legacySongCount(): number {
+function legacySongCount(): number {
   try {
     const list = JSON.parse(localStorage.getItem(LEGACY) ?? '[]');
     return Array.isArray(list) ? list.length : 0;
@@ -77,6 +109,11 @@ export function legacySongCount(): number {
     return 0;
   }
 }
+
+const COPIED = 'chordsheet:old-songs-copied';
+
+/** Old songs that were not copied yet. */
+export const oldSongsLeft = () => (localStorage.getItem(COPIED) === String(legacySongCount()) ? 0 : legacySongCount());
 
 /** Copies songs saved by the old version into the new library. The old entry is left untouched. */
 export function importLegacySongs(): number {
@@ -89,5 +126,6 @@ export function importLegacySongs(): number {
       console.error('Could not convert an old song', error);
     }
   }
+  localStorage.setItem(COPIED, String(legacySongCount()));
   return count;
 }

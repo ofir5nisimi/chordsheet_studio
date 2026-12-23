@@ -7,5 +7,5 @@ export default defineConfig({
   workers: 5,
   timeout: 20_000,
   reporter: 'line',
-  use: { channel: 'chrome', viewport: { width: 1280, height: 1000 }, trace: 'off', actionTimeout: 4000 },
+  use: { channel: 'chrome', viewport: { width: 1480, height: 1000 }, trace: 'off', actionTimeout: 4000 },
 });

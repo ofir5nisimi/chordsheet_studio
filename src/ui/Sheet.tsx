@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Node } from 'prosemirror-model';
 import { COLUMN_GAP, columnLeft, MARGIN, PAGE_H, PAGE_W } from '../editor/flow';
-import { pageTop, SheetEditor, type Spot } from '../editor/SheetEditor';
+import { pageTop, SheetEditor, type Reading, type Spot } from '../editor/SheetEditor';
 import { ChordPicker } from './ChordPicker';
+import { useEditor } from './hooks';
 import { LineTools } from './LineTools';
 import { Sections } from './Sections';
 import type { Strings } from './strings';
@@ -10,13 +11,14 @@ import type { Strings } from './strings';
 interface Props {
   initialDoc: Node;
   scale: number;
+  reading: Reading | null;
   t: Strings;
   onReady: (editor: SheetEditor | null, sheet: HTMLElement | null) => void;
   onToast: (text: string) => void;
 }
 
 /** The paper: pages, the editable text and the chords above it. */
-export function Sheet({ initialDoc, scale, t, onReady, onToast }: Props) {
+export function Sheet({ initialDoc, scale, reading, t, onReady, onToast }: Props) {
   const sheet = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<SheetEditor | null>(null);
@@ -32,12 +34,13 @@ export function Sheet({ initialDoc, scale, t, onReady, onToast }: Props) {
     };
   }, [onReady]);
 
-  useLayoutEffect(() => editor?.setScale(scale), [editor, scale]);
+  useLayoutEffect(() => editor?.setView(scale, reading), [editor, scale, reading]);
   useEffect(() => editor?.setPlaceholders({ title: t.title, artist: t.artist, line: t.line }), [editor, t]);
 
   return (
-    <div ref={sheet} className="sheet" style={{ width: PAGE_W, transform: `scale(${scale})` }}>
+    <div ref={sheet} className="sheet" style={{ width: reading?.width ?? PAGE_W, transform: `scale(${scale})` }}>
       {editor && <Pages editor={editor} t={t} />}
+      {editor && <SelectedLine editor={editor} />}
       <div ref={host} className="text" />
       {editor && <Chords editor={editor} scale={scale} t={t} />}
       {editor && <LineTools editor={editor} scale={scale} t={t} onToast={onToast} />}
@@ -46,11 +49,24 @@ export function Sheet({ initialDoc, scale, t, onReady, onToast }: Props) {
   );
 }
 
-const useEditor = (editor: SheetEditor) => useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+/** Marks the line that the tools at the side act on. */
+function SelectedLine({ editor }: { editor: SheetEditor }) {
+  const { layout, selected } = useEditor(editor);
+  const box = selected.length === 1 && layout.boxes.length > 3 && layout.boxes.find((b) => b.pos === selected[0]);
+  return box && <i className="selected-row" data-screen-only style={{ left: box.x - 7, top: box.y, width: box.width + 14, height: box.rows * box.rowHeight + 2 }} />;
+}
 
 function Pages({ editor, t }: { editor: SheetEditor; t: Strings }) {
   const { layout, settings } = useEditor(editor);
   const { columns, dir } = settings;
+  if (!layout.paper) {
+    const { x, width } = layout.boxes[0];
+    return (
+      <div className="page plain" style={{ top: 0, width: layout.width, height: layout.height }}>
+        <i className="rule" style={{ left: x, top: layout.boxes[0].y + layout.headerHeight - 9, width, height: 1 }} />
+      </div>
+    );
+  }
   return Array.from({ length: layout.pages }, (_, page) => {
     const boxes = layout.boxes.filter((b) => b.isLine && b.page === page);
     const top = MARGIN + (page ? 0 : layout.headerHeight);
@@ -110,7 +126,7 @@ function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: S
         e.preventDefault();
         e.stopPropagation();
         setPreview('');
-        editor.openPicker(spot);
+        editor.openPickerAt(e.clientX, e.clientY);
         return;
       }
       editor.closePicker();

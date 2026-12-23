@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Ellipsis, X } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
+import { useEditor } from './hooks';
 import type { Strings } from './strings';
 
 interface Props {
@@ -9,9 +11,9 @@ interface Props {
   onToast: (text: string) => void;
 }
 
-/** A small button beside every section name, and the menu it opens. A right click on the name opens it too. */
+/** A small button beside every section name, and the menu it opens. Also the label where a new column was asked for. A right click on the name opens it too. */
 export function Sections({ editor, scale, t, onToast }: Props) {
-  const { doc, layout, settings, canPasteSection } = useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+  const { doc, layout, settings, canPasteSection } = useEditor(editor);
   const [menu, setMenu] = useState<{ pos: number; x: number; y: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -59,17 +61,33 @@ export function Sections({ editor, scale, t, onToast }: Props) {
       {layout.boxes.map((box) => {
         const node = box.isLine ? doc.nodeAt(box.pos) : null;
         if (node?.attrs.kind !== 'section') return null;
-        const x = settings.dir === 'rtl' ? box.x : box.x + box.width - 26;
+        const x = settings.dir === 'rtl' ? box.x : box.x + box.width - 30;
         return (
           <button
             key={box.pos}
             className="section-more"
             aria-label={t.sectionMenu(node.textContent)}
             title={t.sectionMenu(node.textContent)}
-            style={{ left: x, top: box.y + box.rowHeight / 2 - 9 }}
+            style={{ left: x, top: box.y + box.rowHeight / 2 - 11 }}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setMenu({ pos: box.pos, x, y: box.y + box.rowHeight })}
-          >⋯</button>
+          ><Ellipsis /></button>
+        );
+      })}
+      {layout.boxes.map((box) => {
+        const node = box.isLine ? doc.nodeAt(box.pos)! : null;
+        if (!node?.attrs.columnBreak) return null;
+        return (
+          <button
+            key={`break${box.pos}`}
+            className="column-label"
+            dir={t.dir}
+            title={t.removeColumnBreak}
+            aria-label={t.removeColumnBreak}
+            style={{ [settings.dir === 'rtl' ? 'left' : 'right']: settings.dir === 'rtl' ? box.x : layout.width - box.x - box.width, top: box.y - (node.attrs.kind === 'section' ? 24 : 18) }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.removeColumnBreak(box.pos)}
+          >{t.columnBreak}<X /></button>
         );
       })}
       {menu && (

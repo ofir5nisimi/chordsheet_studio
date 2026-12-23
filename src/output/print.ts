@@ -1,15 +1,13 @@
-import { snapshotPages } from './snapshot';
+import type { PageSnapshot } from './snapshot';
 
 /** Builds a hidden print copy, one element per sheet of paper, whenever the browser is about to print. */
-export function enablePrinting(getSheet: () => { sheet: HTMLElement; scale: number } | null): () => void {
+export function enablePrinting(readPages: () => PageSnapshot[], onDone: () => void): () => void {
   let copy: HTMLElement | null = null;
   const before = () => {
     copy?.remove();
-    const source = getSheet();
-    if (!source) return;
     copy = document.createElement('div');
     copy.className = 'print-copy';
-    for (const page of snapshotPages(source.sheet, source.scale)) {
+    for (const page of readPages()) {
       const paper = document.createElement('div');
       paper.className = 'print-page';
       for (const r of page.rules) {
@@ -32,11 +30,15 @@ export function enablePrinting(getSheet: () => { sheet: HTMLElement; scale: numb
     copy?.remove();
     copy = null;
   };
+  const finish = () => {
+    after();
+    onDone();
+  };
   window.addEventListener('beforeprint', before);
-  window.addEventListener('afterprint', after);
+  window.addEventListener('afterprint', finish);
   return () => {
     after();
     window.removeEventListener('beforeprint', before);
-    window.removeEventListener('afterprint', after);
+    window.removeEventListener('afterprint', finish);
   };
 }

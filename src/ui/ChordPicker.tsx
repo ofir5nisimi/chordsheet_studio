@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { normalizeChord, parseChord, suggestChords } from '../music/chord';
 import type { Picker } from '../editor/SheetEditor';
+import { isTouch } from './hooks';
 import type { Strings } from './strings';
 
 interface Props {
@@ -32,6 +33,8 @@ export function ChordPicker({ picker, used, scale, offset, t, onPreview, onCommi
   useEffect(() => onPreview(touched || !picker.editing ? (query ? choice : '') : picker.initial), [choice, query, touched, picker, onPreview]);
 
   useLayoutEffect(() => {
+    // On a touch screen the keyboard would cover the song. The common chords are one tap away.
+    if (isTouch()) return;
     input.current?.focus({ preventScroll: true });
     input.current?.select();
   }, []);
