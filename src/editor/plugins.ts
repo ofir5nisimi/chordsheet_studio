@@ -36,6 +36,10 @@ const enter: Command = (state, dispatch) => {
   const tr = state.tr;
   if (parent.type === titleType || parent.type === artistType) {
     tr.setSelection(TextSelection.near(tr.doc.resolve($from.after()), 1));
+  } else if ($from.pos === $to.pos && parent.content.size && !parent.textContent.slice($from.parentOffset).trim()) {
+    // After the last word: chords further along the line stay in it.
+    tr.insert($from.after(), lineType.create());
+    tr.setSelection(TextSelection.create(tr.doc, $from.after() + 1));
   } else if ($from.pos === $to.pos && $from.parentOffset === 0 && parent.content.size) {
     // At the start of a line: push the line down as it is, with its kind and chords.
     const at = $from.before();

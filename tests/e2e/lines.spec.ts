@@ -69,3 +69,55 @@ test('chords and whole sections can be pasted into another song', async ({ app }
   await expect(line(app, 3)).toHaveText('אוויר הרים');
   expect(await names(app, 3)).toEqual(['Am']);
 });
+
+const top = async (app: Page, i: number) => (await line(app, i).boundingBox())!.y;
+
+test('chords pasted on an empty line take one row, with no gap for words under them', async ({ app }) => {
+  await openSong(app, { lines: [{ text: 'אוויר הרים צלול כיין', chords: [{ at: 1, symbol: 'Am' }, { at: 12, symbol: 'Dm' }] }, '', 'שורה אחרי'] });
+  const count = await app.locator('.block.line').count();
+  const before = await top(app, 2);
+  await use(app, 0, COPY);
+  await use(app, 1, PASTE);
+  await expect(app.locator('.block.line')).toHaveCount(count);
+  // An empty line is 1.2 of the font size and a chord row 1.4.
+  expect((await top(app, 2)) - before).toBeLessThan(4);
+});
+
+test('writing words under pasted chords opens a row for them and leaves the chords in place', async ({ app }) => {
+  await openSong(app, { lines: [{ text: 'אוויר הרים צלול כיין', chords: [{ at: 1, symbol: 'Am' }, { at: 12, symbol: 'Dm' }, { at: 19, symbol: 'E' }] }, '', 'שורה אחרי'] });
+  await use(app, 0, COPY);
+  await use(app, 1, PASTE);
+  const original = await Promise.all([0, 1, 2].map((i) => centerX(chord(app, i))));
+  const before = await top(app, 2);
+  const row = (await line(app, 1).boundingBox())!;
+  // Clicking anywhere on the row starts at its beginning.
+  await app.mouse.click(row.x + 60, row.y + row.height / 2);
+  for (const letter of 'שלום לך עולם יפה מאוד') {
+    await app.keyboard.type(letter);
+    for (const c of [0, 1, 2]) expect(Math.abs((await centerX(chord(app, c + 3))) - original[c])).toBeLessThan(0.6);
+  }
+  expect((await line(app, 1).textContent())!.trimEnd()).toBe('שלום לך עולם יפה מאוד');
+  expect(await top(app, 2)).toBeGreaterThan(before + 12);
+});
+
+test('Enter and arrows treat the space under far chords as the end of the line', async ({ app }) => {
+  await openSong(app, { lines: ['שלום', 'סוף'] });
+  await app.getByRole('button', { name: 'אקורדים', exact: true }).click();
+  const l = await letters(line(app, 0));
+  await app.mouse.click(Math.round(l[3].left - 90), l[3].y);
+  await app.locator('.picker input').fill('G');
+  await app.keyboard.press('Enter');
+  await app.getByRole('button', { name: 'מילים', exact: true }).click();
+  await line(app, 0).click({ position: { x: 5, y: 22 } });
+  await app.waitForTimeout(60);
+  await app.keyboard.press('ArrowLeft');
+  await app.waitForTimeout(60);
+  await app.keyboard.type('א');
+  await expect(line(app, 1)).toHaveText('אסוף');
+  await line(app, 0).click({ position: { x: 5, y: 22 } });
+  await app.waitForTimeout(60);
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('חדש');
+  expect((await app.locator('.block.line').allTextContents()).map((s) => s.trimEnd())).toEqual(['שלום', 'חדש', 'אסוף']);
+  expect(await names(app, 0)).toEqual(['G']);
+});

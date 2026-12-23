@@ -17,6 +17,8 @@ export const sheetHeight = (pages: number) => pageTop(pages) - PAGE_GAP;
 const TEXT_ROW = 1.5;
 const CHORD_ROW = 2.6;
 const EMPTY_ROW = 1.2;
+/** A line with chords and no words, such as an intro, has no room for words below it. */
+const CHORDS_ONLY_ROW = 1.4;
 const SECTION_SPACE = 0.45;
 /** Part of a row with chords, from its top, that belongs to the chords. */
 const CHORD_BAND = 1.12;
@@ -36,6 +38,7 @@ export interface Box {
   rows: number;
   rowHeight: number;
   hasChords: boolean;
+  hasWords: boolean;
   isLine: boolean;
 }
 
@@ -278,7 +281,7 @@ export class SheetEditor {
     const { fontSize, columns, dir, transpose } = settings;
     const root = this.view.dom as HTMLElement;
     const width = columnWidth(columns);
-    const blocks: { dom: HTMLElement; node: Node; pos: number; rowHeight: number; space: number; hasChords: boolean }[] = [];
+    const blocks: { dom: HTMLElement; node: Node; pos: number; rowHeight: number; space: number; hasChords: boolean; hasWords: boolean }[] = [];
     root.dir = dir;
     root.style.fontSize = `${fontSize}px`;
 
@@ -286,10 +289,11 @@ export class SheetEditor {
       const dom = this.view.nodeDOM(pos) as HTMLElement;
       const isLine = node.type === lineType;
       const hasChords = isLine && node.rangeHasMark(0, node.content.size, chordType);
+      const hasWords = node.textContent.trim() !== '';
       const rowHeight = !isLine
         ? node.type.name === 'title' ? TITLE_ROW : ARTIST_ROW
-        : fontSize * (hasChords ? CHORD_ROW : node.content.size ? TEXT_ROW : EMPTY_ROW);
-      blocks.push({ dom, node, pos, rowHeight, hasChords, space: isLine && node.attrs.kind === 'section' ? fontSize * SECTION_SPACE : 0 });
+        : fontSize * (hasChords ? (hasWords ? CHORD_ROW : CHORDS_ONLY_ROW) : node.content.size ? TEXT_ROW : EMPTY_ROW);
+      blocks.push({ dom, node, pos, rowHeight, hasChords, hasWords, space: isLine && node.attrs.kind === 'section' ? fontSize * SECTION_SPACE : 0 });
       dom.style.width = `${isLine ? width : PAGE_W - 2 * MARGIN}px`;
       dom.style.lineHeight = `${rowHeight}px`;
       const hint = isLine ? (this.doc.childCount === 3 ? this.placeholders.line : '') : this.placeholders[node.type.name as 'title' | 'artist'];
@@ -309,7 +313,7 @@ export class SheetEditor {
     );
 
     const boxes = blocks.map((b, i): Box => {
-      const base = { pos: b.pos, rows: rows[i], rowHeight: b.rowHeight, hasChords: b.hasChords };
+      const base = { pos: b.pos, rows: rows[i], rowHeight: b.rowHeight, hasChords: b.hasChords, hasWords: b.hasWords };
       if (i < 2) {
         const y = MARGIN + (i ? rows[0] * TITLE_ROW : 0);
         return { ...base, page: 0, column: -1, x: MARGIN, y, width: PAGE_W - 2 * MARGIN, isLine: false };
@@ -321,7 +325,7 @@ export class SheetEditor {
       const { style } = blocks[i].dom;
       style.left = `${box.x}px`;
       // Text is centred in its row by the browser. With chords it belongs at the bottom of the row.
-      style.top = `${box.y + (box.hasChords ? (box.rowHeight - fontSize * TEXT_ROW) / 2 : 0)}px`;
+      style.top = `${box.y + (box.hasChords && box.hasWords ? (box.rowHeight - fontSize * TEXT_ROW) / 2 : 0)}px`;
     });
     root.style.height = `${sheetHeight(pages)}px`;
 
@@ -378,9 +382,12 @@ export class SheetEditor {
     if (x < box.x - 12 || x > box.x + box.width + 12) return null;
     const row = this.rowAt(box, y);
     const top = box.y + row * box.rowHeight;
-    const lift = box.hasChords ? 0 : this.settings.fontSize * (TEXT_ROW - CHORD_ROW);
-    return { pos: box.pos, row, x, y: top + lift, inBand: box.hasChords && y - top < this.settings.fontSize * CHORD_BAND };
+    const lift = this.liftOf(box);
+    return { pos: box.pos, row, x, y: top + lift, inBand: box.hasChords && box.hasWords && y - top < this.settings.fontSize * CHORD_BAND };
   }
+
+  /** How far above a line without chords a new chord is shown, until the line makes room for it. */
+  private liftOf = (box: Box) => (box.hasChords || !box.hasWords ? 0 : this.settings.fontSize * (TEXT_ROW - CHORD_ROW));
 
   private boxOf = (pos: number) => this.snapshot.layout.boxes.find((b) => b.pos === pos)!;
 
@@ -476,7 +483,7 @@ export class SheetEditor {
     const existing = next && chordsIn(this.doc, box.pos + 1 + next.from, box.pos + 1 + next.to)[0];
     if (existing) this.editChord(existing.id);
     else {
-      const lift = box.hasChords ? 0 : this.settings.fontSize * (TEXT_ROW - CHORD_ROW);
+      const lift = this.liftOf(box);
       this.openPicker({ pos: box.pos, row, x: next?.center ?? at.x, y: box.y + row * box.rowHeight + lift });
     }
     return true;
@@ -562,10 +569,17 @@ export class SheetEditor {
     const lineBefore = this.view.state.selection.$head.index(0);
     if (tr.docChanged && !this.settling) this.lineStart ??= this.placesIn(before, lineBefore);
     const { state, transactions } = this.view.state.applyTransaction(tr);
+    const onPurpose = transactions.some((t) => t.getMeta(CHORD_EDIT) || t.getMeta('history$'));
     if (!this.settling) {
-      const onPurpose = transactions.some((t) => t.getMeta(CHORD_EDIT) || t.getMeta('history$'));
       if (onPurpose) this.held.clear();
       if (onPurpose || state.selection.$head.index(0) !== lineBefore) this.lineStart = null;
+    }
+    if (tr.docChanged && !this.settling && !onPurpose && state.doc.childCount === before.doc.childCount) {
+      // Chords past the last word belong to a place on the paper, so writing more words must not push them.
+      const line = before.doc.child(lineBefore);
+      const words = line.textContent.trimEnd().length;
+      const places = this.placesIn(before, lineBefore);
+      for (const { id, from } of chordsIn(line)) if (from >= words && places.has(id) && !this.held.has(id)) this.held.set(id, places.get(id)!);
     }
     const ids = transactions.flatMap((t) => (t.getMeta(CHORDS_HELD) as string[] | undefined) ?? []);
     for (const id of ids) {
@@ -574,8 +588,23 @@ export class SheetEditor {
       const place = this.placesIn(before, this.doc.resolve(chord.from).index(0)).get(id);
       if (place) this.held.set(id, place);
     }
+    const cursorBefore = this.view.state.selection.head;
     this.view.updateState(state);
     this.settleHeld(tr);
+    if (!tr.docChanged) this.leavePadding(cursorBefore);
+  }
+
+  /** The spaces that hold chords past the last word are not text, so the cursor does not stop in them. */
+  private leavePadding(cursorBefore: number) {
+    const { doc, selection } = this.view.state;
+    const { $head, head, empty } = selection;
+    const line = $head.parent;
+    if (!empty || line.type !== lineType) return;
+    const words = line.textContent.trimEnd().length;
+    if ($head.parentOffset <= words || !chordsIn(line).some((c) => c.from >= words)) return;
+    const end = $head.start() + words;
+    const forward = cursorBefore === end && head === end + 1 && $head.after() < doc.content.size;
+    this.setCursor(forward ? $head.after() + 1 : end);
   }
 
   /** Padding must stay after the cursor. Changes in earlier lines move the cursor along. */
