@@ -11,6 +11,7 @@ A web app for writing song sheets with chords, in Hebrew and English. What you s
 - **One layout for everything.** Screen, print and PDF use the same measured positions and the same bundled fonts. The PDF has real text, not a picture.
 - **Nothing to save.** Every change is stored in the browser. Songs can also be saved to and opened from a file, including files from the previous version.
 - **Repeating verses.** Duplicate or copy a whole section with its chords from the ⋯ next to its name, then type or paste the new words. The chords stay where they are while the words change.
+- **Repeating chord lines.** Point at a line to copy its chords, point at another to paste them, then drag each chord to its word.
 - Transpose, section names, copying chords between verses, 1 to 3 columns, right-to-left and left-to-right songs, full undo.
 
 ## Keys

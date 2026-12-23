@@ -84,6 +84,8 @@ export interface EditorSnapshot {
   canUndo: boolean;
   canRedo: boolean;
   lineKind: LineKind | null;
+  /** Position of the line the cursor is in. */
+  cursorLine: number | null;
   songKey: string | null;
   usedChords: string[];
   canPasteChords: boolean;
@@ -129,7 +131,7 @@ export class SheetEditor {
   private selectedChord: string | null = null;
   private picker: Picker | null = null;
   private goalX: number | null = null;
-  private copied: { symbol: string; distance: number }[][] = [];
+  private copied: ({ symbol: string } & Place)[][] = [];
   private copiedSection: { name: string | null; lines: Node[]; gap: number } | null = null;
   /** Chords whose words are being replaced, by distance from the start of the line, in ems. */
   private readonly held = new Map<string, Place>();
@@ -255,6 +257,7 @@ export class SheetEditor {
       canUndo: undoDepth(state) > 0,
       canRedo: redoDepth(state) > 0,
       lineKind: line.type === lineType ? line.attrs.kind : null,
+      cursorLine: line.type === lineType ? state.selection.$from.before() : null,
       songKey: key && keyName(key),
       usedChords: [...new Set(shown)],
       canPasteChords: this.copied.length > 0,
@@ -575,6 +578,17 @@ export class SheetEditor {
     this.settleHeld(tr);
   }
 
+  /** Padding must stay after the cursor. Changes in earlier lines move the cursor along. */
+  private keepCursor(tr: Transaction) {
+    const { doc, selection } = this.view.state;
+    const at = (pos: number) => {
+      const $pos = doc.resolve(pos);
+      const index = $pos.index(0);
+      return tr.doc.resolve(0).posAtIndex(index) + 1 + Math.min($pos.parentOffset, tr.doc.child(index).content.size);
+    };
+    tr.setSelection(TextSelection.create(tr.doc, at(selection.anchor), at(selection.head)));
+  }
+
   /** Where the chords of a line are, by distance from its start in ems. */
   private placesIn({ doc, layout, settings }: EditorSnapshot, index: number) {
     const places = new Map<string, Place>();
@@ -625,12 +639,7 @@ export class SheetEditor {
       if ($head.before(1) !== pos) chords.forEach((c) => this.held.delete(c.id));
     }
     if (tr.doc.eq(state.doc)) return;
-    // Padding must stay after the cursor. Changes in earlier lines move the cursor along.
-    const cursorAt = (pos: number) => {
-      const from = state.doc.resolve(pos);
-      return tr.doc.resolve(0).posAtIndex(from.index(0)) + 1 + from.parentOffset;
-    };
-    tr.setSelection(TextSelection.create(tr.doc, cursorAt(anchor), cursorAt(head)));
+    this.keepCursor(tr);
     this.settling = true;
     this.dispatchChords(tr, cause);
     this.settling = false;
@@ -693,14 +702,12 @@ export class SheetEditor {
 
   private startEdge = (box: Box) => (this.settings.dir === 'rtl' ? box.x + box.width : box.x);
 
-  /** Remembers the chords of the selected lines, by distance from the start of the line. */
-  copyChords(): number {
-    const rows = this.selectedLines().map(({ pos, node }) => {
-      const box = this.boxOf(pos);
-      return chordsIn(node).flatMap((c) => {
-        const at = this.snapshot.layout.chords.find((b) => b.id === c.id);
-        return at && at.y < box.y + box.rowHeight / 2 ? [{ symbol: c.symbol, distance: Math.abs(at.x - this.startEdge(box)) / this.settings.fontSize }] : [];
-      });
+  /** Remembers the chords of one line, or of the selected lines, by distance from the start of the line. */
+  copyChords(line?: number): number {
+    const lines = line === undefined ? this.selectedLines() : [{ pos: line, node: this.doc.nodeAt(line)! }];
+    const rows = lines.map(({ pos, node }) => {
+      const places = this.placesIn(this.snapshot, this.doc.resolve(pos).index(0));
+      return chordsIn(node).flatMap((c) => (places.has(c.id) ? [{ symbol: c.symbol, ...places.get(c.id)! }] : []));
     });
     const withChords = rows.filter((r) => r.length);
     if (withChords.length) this.copied = withChords;
@@ -708,34 +715,33 @@ export class SheetEditor {
     return withChords.length;
   }
 
-  /** Puts the copied chords on the lines from the cursor on, skipping empty lines and section names. */
-  pasteChords() {
-    const first = this.selectedLines()[0];
-    if (!first || !this.copied.length) return;
-    const indexes: number[] = [];
-    this.doc.forEach((node, pos, i) => {
-      if (node.type === lineType && pos >= first.pos && node.attrs.kind === 'lyric' && (node.content.size || pos === first.pos)) indexes.push(i);
+  /** Puts the copied chords on this line and the ones after it, skipping empty lines and section names. */
+  pasteChords(line = this.selectedLines()[0]?.pos) {
+    if (line === undefined || !this.copied.length) return;
+    const targets: { pos: number; node: Node }[] = [];
+    this.doc.forEach((node, pos) => {
+      if (node.type === lineType && pos >= line && node.attrs.kind === 'lyric' && (node.content.size || pos === line)) targets.push({ pos, node });
     });
-    let group: Transaction | undefined;
-    this.copied.slice(0, indexes.length).forEach((chords, n) => {
-      const posOf = () => {
-        let at = 0;
-        for (let i = 0; i < indexes[n]; i++) at += this.doc.child(i).nodeSize;
-        return at;
-      };
-      const pos = posOf();
-      if (this.doc.child(indexes[n]).rangeHasMark(0, this.doc.child(indexes[n]).content.size, chordType)) {
-        const tr = this.view.state.tr.removeMark(pos + 1, pos + 1 + this.doc.child(indexes[n]).content.size, chordType);
-        this.dispatchChords(tr, group);
-        group ??= tr;
-      }
-      for (const { symbol, distance } of chords) {
-        const box = this.boxOf(posOf());
-        const x = this.startEdge(box) + (this.settings.dir === 'rtl' ? -1 : 1) * distance * this.settings.fontSize;
-        const tr = this.placeChord({ pos: box.pos, row: 0, x, y: box.y }, { id: newId(), symbol }, group);
-        group ??= tr;
-      }
-    });
+    const { fontSize, dir } = this.settings;
+    const tr = this.view.state.tr;
+    // From the last line up, so that earlier positions stay valid.
+    for (const [n, { pos, node }] of [...targets.slice(0, this.copied.length).entries()].reverse()) {
+      const box = this.boxOf(pos);
+      const text = node.textContent;
+      tr.removeMark(pos + 1, pos + 1 + text.length, chordType);
+      // Spaces that only held the previous chords go away with them.
+      const length = node.rangeHasMark(0, text.length, chordType) ? text.trimEnd().length : text.length;
+      if (length < text.length) tr.delete(pos + 1 + length, pos + 1 + text.length);
+      let last = 0;
+      const chords = [...this.copied[n]].sort((a, b) => a.row - b.row || a.distance - b.distance).map(({ symbol, row, distance }) => {
+        // A chord from a second row that this line does not have goes after the others.
+        last = Math.min(row < box.rows ? distance : Math.max(distance, last + 3), box.width / fontSize);
+        return { id: newId(), symbol, row: Math.min(row, box.rows - 1), x: this.startEdge(box) + (dir === 'rtl' ? -1 : 1) * last * fontSize };
+      });
+      this.anchorChords(tr, box, chords, length);
+    }
+    this.keepCursor(tr);
+    this.dispatchChords(tr);
   }
 
   // ---- Sections ----------------------------------------------------------------------------

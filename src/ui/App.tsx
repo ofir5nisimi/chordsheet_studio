@@ -400,7 +400,10 @@ function Toolbar({ editor, language, saveState, busy, onLibrary, onNew, onPdf, o
               onToast(n ? t.copied(n) : t.nothingToCopy);
             }}
           ><ClipboardCopy /></button>
-          <button className="icon" title={t.pasteChords} aria-label={t.pasteChords} disabled={!state.canPasteChords} onClick={() => editor.pasteChords()}><ClipboardPaste /></button>
+          <button className="icon" title={t.pasteChords} aria-label={t.pasteChords} disabled={!state.canPasteChords} onClick={() => {
+            editor.pasteChords();
+            onToast(t.pasted);
+          }}><ClipboardPaste /></button>
         </div>
         <div className="group stepper" role="group" aria-label={t.transpose}>
           <span>{t.key}</span>

@@ -3,6 +3,7 @@ import type { Node } from 'prosemirror-model';
 import { COLUMN_GAP, columnLeft, MARGIN, PAGE_H, PAGE_W } from '../editor/flow';
 import { pageTop, SheetEditor, type Spot } from '../editor/SheetEditor';
 import { ChordPicker } from './ChordPicker';
+import { LineTools } from './LineTools';
 import { Sections } from './Sections';
 import type { Strings } from './strings';
 
@@ -39,6 +40,7 @@ export function Sheet({ initialDoc, scale, t, onReady, onToast }: Props) {
       {editor && <Pages editor={editor} t={t} />}
       <div ref={host} className="text" />
       {editor && <Chords editor={editor} scale={scale} t={t} />}
+      {editor && <LineTools editor={editor} t={t} onToast={onToast} />}
       {editor && <Sections editor={editor} scale={scale} t={t} onToast={onToast} />}
     </div>
   );
