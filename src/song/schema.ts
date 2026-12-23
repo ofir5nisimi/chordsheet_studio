@@ -60,6 +60,8 @@ export const schema = new Schema({
       attrs: {
         kind: { default: 'lyric', validate: oneOf('lyric', 'section') },
         columnBreak: { default: false, validate: 'boolean' },
+        /** The column the break was meant to reach, counted from 0 over all pages. 0 when it is not known. */
+        breakColumn: { default: 0, validate: within(0, 10_000) },
         /** Extra space after every letter, in ems, to make room for many chords. */
         spacing: { default: 0, validate: within(0, SPACING_MAX) },
       },

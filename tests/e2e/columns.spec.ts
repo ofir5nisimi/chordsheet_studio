@@ -58,3 +58,46 @@ test('an empty line at the end moves along, and a click under existing text adds
   await app.keyboard.type('!');
   expect(await texts(app)).toEqual(['אחת', 'שתיים', 'חדש!']);
 });
+
+const verse = (name: string, n: number) => [{ text: name, kind: 'section' as const }, ...Array.from({ length: n }, (_, i) => ({ text: `${name} שורה ${i + 1}`, chords: [{ at: 0, symbol: 'Fm' }, { at: 5, symbol: 'A♭' }] })), ''];
+const places = (app: Page) => app.locator('.block.line[data-kind="section"]').evaluateAll((els) => els.map((e) => ({ name: e.textContent, x: Math.round(e.getBoundingClientRect().right), y: Math.round(e.getBoundingClientRect().top) })));
+
+test('when a bigger font makes the first column run over, the next section goes on below it', async ({ app }) => {
+  const lines = [...verse('בית 1', 8), ...verse('בית 2', 8), ...verse('מעבר', 1), ...verse('בית 3', 5).map((l, i) => (i === 0 && typeof l !== 'string' ? { ...l, columnBreak: true } : l)), ...verse('פזמון', 4)];
+  await openSong(app, { title: 'שיר', settings: { columns: 3, fontSize: 16 }, lines });
+  const before = await places(app);
+  expect(new Set(before.slice(0, 3).map((p) => p.x)).size).toBe(1);
+  expect(before[3].x).toBeLessThan(before[0].x);
+  await expect(app.locator('.column-label')).toHaveCount(1);
+
+  for (let i = 0; i < 2; i++) await app.getByRole('button', { name: 'הגדלת הגופן' }).click();
+  const [, , bridge, third, chorus] = await places(app);
+  // The part that did not fit is at the top of the second column, and the rest follows right below it.
+  expect(bridge.x).toBeCloseTo(before[3].x, -1);
+  expect(third.x).toBe(bridge.x);
+  expect(third.y).toBeGreaterThan(bridge.y + 100);
+  expect(chorus.x).toBe(bridge.x);
+  await expect(app.locator('.column-label')).toHaveCount(0);
+
+  for (let i = 0; i < 2; i++) await app.getByRole('button', { name: 'הקטנת הגופן' }).click();
+  expect(await places(app)).toEqual(before);
+});
+
+test('a column started on purpose after text that ran over stays a new column', async ({ app }) => {
+  await openSong(app, { settings: { columns: 3 }, lines: Array.from({ length: 50 }, (_, i) => `שורה ${i + 1}`) });
+  const page = await pageBox(app);
+  const ends = async () => (await app.locator('.block.line').last().boundingBox())!.x;
+  const second = await ends();
+  await app.mouse.click(page.x + 120, page.y + 400);
+  await app.keyboard.type('שלישית');
+  expect(await ends()).toBeLessThan(second - 100);
+  await app.reload();
+  expect(await ends()).toBeLessThan(second - 100);
+  // The same with the keyboard, in the middle of the second column.
+  await openSong(app, { settings: { columns: 3 }, lines: Array.from({ length: 50 }, (_, i) => `שורה ${i + 1}`) });
+  await line(app, 49).click();
+  await app.keyboard.press('Home');
+  await app.waitForTimeout(60);
+  await app.keyboard.press('Control+Enter');
+  expect(await ends()).toBeLessThan(second - 100);
+});

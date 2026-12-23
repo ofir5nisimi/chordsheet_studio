@@ -191,7 +191,7 @@ export class SheetEditor {
           'Shift-ArrowUp': vertical(-1, true),
           'Shift-ArrowDown': vertical(1, true),
           'Mod-k': () => this.openPickerAtCursor(),
-        }),
+        }, this.columnAfter),
         new Plugin({
           view: () => ({ update: () => this.refresh() }),
           props: {
@@ -346,6 +346,8 @@ export class SheetEditor {
     const items = blocks.slice(2).map((b, i) => ({
       height: rows[i + 2] * b.rowHeight + b.space,
       columnBreak: b.node.attrs.columnBreak,
+      breakColumn: b.node.attrs.breakColumn,
+      gap: i && this.doc.child(i + 1).content.size ? fontSize * TEXT_ROW : 0,
       keepWithNext: b.node.attrs.kind === 'section',
     }));
     let bottom = margin + headerHeight;
@@ -487,6 +489,18 @@ export class SheetEditor {
     return 0;
   }
 
+  /** Column of a line on the paper, counted from 0 over all pages. */
+  private columnOf = (box: Box) => box.page * this.settings.columns + box.column;
+
+  /** The column that a break inside a line, or before it, leads to. A line that starts its column is already there. */
+  private columnAfter = (line: number, inside: boolean): number => {
+    const { boxes, paper } = this.snapshot.layout;
+    const index = boxes.findIndex((b) => b.pos === line);
+    if (!paper || index < 2) return 0;
+    const column = this.columnOf(boxes[index]);
+    return !inside && index > 2 && this.columnOf(boxes[index - 1]) < column ? column : column + 1;
+  };
+
   /** For clicks in a column that has no text yet: start writing there, even if the column before it is not full. */
   startColumn(clientX: number, clientY: number): boolean {
     const { x, y } = this.toSheet(clientX, clientY);
@@ -495,12 +509,14 @@ export class SheetEditor {
     const { doc } = this;
     const tr = closeHistory(this.view.state.tr);
     const last = doc.lastChild!;
+    let column = this.columnOf(this.snapshot.layout.boxes[doc.childCount - 1]);
     // An empty line left at the end moves to the new column, instead of staying behind.
     if (!last.content.size && !last.attrs.columnBreak && doc.childCount > 3) {
-      tr.setNodeAttribute(doc.content.size - last.nodeSize, 'columnBreak', true);
+      const at = doc.content.size - last.nodeSize;
+      tr.setNodeAttribute(at, 'columnBreak', true).setNodeAttribute(at, 'breakColumn', ++column);
       missing--;
     }
-    for (; missing > 0; missing--) tr.insert(tr.doc.content.size, lineType.create({ columnBreak: true }));
+    for (; missing > 0; missing--) tr.insert(tr.doc.content.size, lineType.create({ columnBreak: true, breakColumn: ++column }));
     tr.setSelection(TextSelection.atEnd(tr.doc));
     this.view.dispatch(tr.scrollIntoView());
     this.view.focus();
@@ -1028,7 +1044,7 @@ export class SheetEditor {
     const lines = this.selectedLines();
     const { pos, node } = lines[0] ?? { pos: this.doc.child(0).nodeSize + this.doc.child(1).nodeSize, node: this.doc.child(2) };
     const tr = closeHistory(this.view.state.tr);
-    const section = lineType.create({ kind: 'section', columnBreak: node.attrs.columnBreak }, schema.text(name));
+    const section = lineType.create({ kind: 'section', columnBreak: node.attrs.columnBreak, breakColumn: node.attrs.breakColumn }, schema.text(name));
     if (node.content.size) {
       if (node.attrs.columnBreak) tr.setNodeAttribute(pos, 'columnBreak', false);
       tr.insert(pos, section);

@@ -78,13 +78,21 @@ export function readBackup(text: string): StoredSong[] | null {
   });
 }
 
+function isSame(song: StoredSong, doc: Node): boolean {
+  try {
+    return readSong(song.doc).eq(doc);
+  } catch {
+    return false;
+  }
+}
+
 /** Adds the songs of a backup. Nothing is overwritten: a song that is different here is added as another one. */
 export function restoreBackup(songs: StoredSong[]): number {
   let count = 0;
   for (const song of songs) {
     const doc = readSong(song.doc);
     const mine = loadSong(song.id);
-    if (mine && JSON.stringify(mine.doc) === JSON.stringify(doc.toJSON())) continue;
+    if (mine && isSame(mine, doc)) continue;
     const id = mine ? newId() : song.id;
     const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : Date.now());
     restoreSong({ id, title: doc.child(0).textContent.trim(), artist: doc.child(1).textContent.trim(), createdAt: number(song.createdAt), updatedAt: number(song.updatedAt), doc: doc.toJSON() });

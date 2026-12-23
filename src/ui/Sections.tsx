@@ -74,9 +74,11 @@ export function Sections({ editor, scale, t, onToast }: Props) {
           ><Ellipsis /></button>
         );
       })}
-      {layout.boxes.map((box) => {
+      {layout.boxes.map((box, i) => {
         const node = box.isLine ? doc.nodeAt(box.pos)! : null;
-        if (!node?.attrs.columnBreak) return null;
+        const above = layout.boxes[i - 1];
+        // On the paper only where a column really starts here.
+        if (!node?.attrs.columnBreak || (layout.paper && above.isLine && above.page === box.page && above.column === box.column)) return null;
         return (
           <button
             key={`break${box.pos}`}

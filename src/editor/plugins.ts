@@ -44,7 +44,7 @@ const enter: Command = (state, dispatch) => {
     // At the start of a line: push the line down as it is, with its kind and chords.
     const at = $from.before();
     if (parent.attrs.columnBreak) tr.setNodeAttribute(at, 'columnBreak', false);
-    tr.insert(at, lineType.create({ columnBreak: parent.attrs.columnBreak }));
+    tr.insert(at, lineType.create({ columnBreak: parent.attrs.columnBreak, breakColumn: parent.attrs.breakColumn }));
   } else {
     tr.deleteSelection();
     tr.split(tr.mapping.map($from.pos), 1, [{ type: lineType, attrs: { spacing: parent.attrs.spacing } }]);
@@ -53,13 +53,15 @@ const enter: Command = (state, dispatch) => {
   return true;
 };
 
-const newColumn: Command = (state, dispatch) => {
+/** `columnAfter` tells which column a break at the start of a line, or inside it, leads to. */
+const newColumn = (columnAfter: (line: number, inside: boolean) => number): Command => (state, dispatch) => {
   const { $from, empty } = state.selection;
   if (!empty || $from.parent.type !== lineType) return false;
   if (!dispatch) return true;
   const tr = state.tr;
-  if ($from.parentOffset > 0) tr.split($from.pos, 1, [{ type: lineType, attrs: { columnBreak: true, spacing: $from.parent.attrs.spacing } }]);
-  else tr.setNodeAttribute($from.before(), 'columnBreak', true);
+  const breakColumn = columnAfter($from.before(), $from.parentOffset > 0);
+  if ($from.parentOffset > 0) tr.split($from.pos, 1, [{ type: lineType, attrs: { columnBreak: true, breakColumn, spacing: $from.parent.attrs.spacing } }]);
+  else tr.setNodeAttribute($from.before(), 'columnBreak', true).setNodeAttribute($from.before(), 'breakColumn', breakColumn);
   dispatch(tr.scrollIntoView());
   return true;
 };
@@ -227,7 +229,7 @@ const input = new Plugin({
   },
 });
 
-export const songPlugins = (extraKeys: Record<string, Command>) => [
+export const songPlugins = (extraKeys: Record<string, Command>, columnAfter: (line: number, inside: boolean) => number) => [
   history(),
   chordKeeper,
   input,
@@ -238,7 +240,7 @@ export const songPlugins = (extraKeys: Record<string, Command>) => [
     'Mod-Shift-z': redo,
     Enter: enter,
     'Shift-Enter': enter,
-    'Mod-Enter': newColumn,
+    'Mod-Enter': newColumn(columnAfter),
     Tab: selectLine(1),
     'Shift-Tab': selectLine(-1),
     Backspace: chainCommands(backspace, baseKeymap.Backspace),
