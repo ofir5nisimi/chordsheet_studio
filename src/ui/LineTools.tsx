@@ -14,7 +14,7 @@ export function LineTools({ editor, t, onToast }: { editor: SheetEditor; t: Stri
     const onMove = (e: PointerEvent) => {
       if (e.buttons || (e.target as Element).closest('.section-tools, .picker')) return;
       const spot = editor.spotAt(e.clientX, e.clientY);
-      if (spot) setPointed(spot.pos);
+      if (spot) setPointed(spot.line);
     };
     const onLeave = () => setPointed(null);
     paper.addEventListener('pointermove', onMove);

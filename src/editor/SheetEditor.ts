@@ -15,10 +15,12 @@ export const sheetHeight = (pages: number) => pageTop(pages) - PAGE_GAP;
 
 /** Row heights as a multiple of the font size. */
 const TEXT_ROW = 1.5;
-const CHORD_ROW = 2.6;
-const EMPTY_ROW = 1.2;
-/** A line with chords and no words, such as an intro, has no room for words below it. */
-const CHORDS_ONLY_ROW = 1.4;
+/** Room for chords above the words. An even number of pixels, so the browser's rounding never shifts the words. */
+const chordSpace = (fontSize: number) => 2 * Math.round(fontSize * 0.55);
+/** Also the height of a line with chords and no words, so putting chords on an empty line moves nothing. */
+const EMPTY_ROW = 1.9;
+/** Chords without words sit at the bottom of their row, close to the line below. */
+const CHORDS_ONLY_DROP = 0.5;
 const SECTION_SPACE = 0.45;
 /** Part of a row with chords, from its top, that belongs to the chords. */
 const CHORD_BAND = 1.12;
@@ -285,14 +287,19 @@ export class SheetEditor {
     root.dir = dir;
     root.style.fontSize = `${fontSize}px`;
 
-    this.doc.forEach((node, pos) => {
+    this.doc.forEach((node, pos, i) => {
       const dom = this.view.nodeDOM(pos) as HTMLElement;
       const isLine = node.type === lineType;
       const hasChords = isLine && node.rangeHasMark(0, node.content.size, chordType);
       const hasWords = node.textContent.trim() !== '';
+      const next = this.doc.maybeChild(i + 1);
+      // An empty line gives its space to the chords of the line below it, so adding them moves nothing either.
+      const givesSpace = !node.content.size && next?.textContent.trim() && !next.attrs.columnBreak && next.rangeHasMark(0, next.content.size, chordType);
       const rowHeight = !isLine
         ? node.type.name === 'title' ? TITLE_ROW : ARTIST_ROW
-        : fontSize * (hasChords ? (hasWords ? CHORD_ROW : CHORDS_ONLY_ROW) : node.content.size ? TEXT_ROW : EMPTY_ROW);
+        : !hasWords && (hasChords || !node.content.size)
+          ? fontSize * EMPTY_ROW - (givesSpace ? chordSpace(fontSize) : 0)
+          : fontSize * TEXT_ROW + (hasChords ? chordSpace(fontSize) : 0);
       blocks.push({ dom, node, pos, rowHeight, hasChords, hasWords, space: isLine && node.attrs.kind === 'section' ? fontSize * SECTION_SPACE : 0 });
       dom.style.width = `${isLine ? width : PAGE_W - 2 * MARGIN}px`;
       dom.style.lineHeight = `${rowHeight}px`;
@@ -325,7 +332,7 @@ export class SheetEditor {
       const { style } = blocks[i].dom;
       style.left = `${box.x}px`;
       // Text is centred in its row by the browser. With chords it belongs at the bottom of the row.
-      style.top = `${box.y + (box.hasChords && box.hasWords ? (box.rowHeight - fontSize * TEXT_ROW) / 2 : 0)}px`;
+      style.top = `${box.y + (box.hasChords && box.hasWords ? chordSpace(fontSize) / 2 : 0)}px`;
     });
     root.style.height = `${sheetHeight(pages)}px`;
 
@@ -343,7 +350,7 @@ export class SheetEditor {
           id: chord.id,
           symbol: transposeChord(chord.symbol, transpose, flats),
           x: (rect.left + rect.width / 2 - origin.left) / this.scale + chord.dx * fontSize,
-          y: boxes[i].y + row * b.rowHeight,
+          y: boxes[i].y + row * b.rowHeight + (b.hasWords ? 0 : fontSize * CHORDS_ONLY_DROP),
         });
       });
     });
@@ -374,20 +381,29 @@ export class SheetEditor {
     return best;
   }
 
+  /** The lower part of an empty line is where chords of the words below it go. */
+  private wordsBelow(box: Box, y: number): Box {
+    const { boxes } = this.snapshot.layout;
+    const next = boxes[boxes.indexOf(box) + 1];
+    const takes = !box.hasWords && !box.hasChords && next?.hasWords && next.column === box.column && next.page === box.page && y > next.y + this.liftOf(next);
+    return takes && this.doc.nodeAt(next.pos)!.attrs.kind === 'lyric' ? next : box;
+  }
+
   /** Where a chord would go for this point. Null when the point is not near a line. */
-  spotAt(clientX: number, clientY: number): (Spot & { inBand: boolean }) | null {
+  spotAt(clientX: number, clientY: number): (Spot & { inBand: boolean; line: number }) | null {
     const { x, y } = this.toSheet(clientX, clientY);
-    const box = this.boxAt(x, y, true);
-    if (!box || y < box.y - 6 || y > box.y + box.rows * box.rowHeight + 10) return null;
+    const pointed = this.boxAt(x, y, true);
+    const box = pointed && this.wordsBelow(pointed, y);
+    if (!box || y < box.y + Math.min(0, this.liftOf(box)) - 6 || y > box.y + box.rows * box.rowHeight + 10) return null;
     if (x < box.x - 12 || x > box.x + box.width + 12) return null;
     const row = this.rowAt(box, y);
     const top = box.y + row * box.rowHeight;
     const lift = this.liftOf(box);
-    return { pos: box.pos, row, x, y: top + lift, inBand: box.hasChords && box.hasWords && y - top < this.settings.fontSize * CHORD_BAND };
+    return { pos: box.pos, row, x, y: top + lift, line: pointed.pos, inBand: box.hasChords && box.hasWords && y - top < this.settings.fontSize * CHORD_BAND };
   }
 
-  /** How far above a line without chords a new chord is shown, until the line makes room for it. */
-  private liftOf = (box: Box) => (box.hasChords || !box.hasWords ? 0 : this.settings.fontSize * (TEXT_ROW - CHORD_ROW));
+  /** From the top of a row to its chords. Above the row while a line with words has not made room for chords yet. */
+  private liftOf = (box: Box) => (!box.hasWords ? this.settings.fontSize * CHORDS_ONLY_DROP : box.hasChords ? 0 : -chordSpace(this.settings.fontSize));
 
   private boxOf = (pos: number) => this.snapshot.layout.boxes.find((b) => b.pos === pos)!;
 

@@ -79,8 +79,7 @@ test('chords pasted on an empty line take one row, with no gap for words under t
   await use(app, 0, COPY);
   await use(app, 1, PASTE);
   await expect(app.locator('.block.line')).toHaveCount(count);
-  // An empty line is 1.2 of the font size and a chord row 1.4.
-  expect((await top(app, 2)) - before).toBeLessThan(4);
+  expect(Math.abs((await top(app, 2)) - before)).toBeLessThan(0.1);
 });
 
 test('writing words under pasted chords opens a row for them and leaves the chords in place', async ({ app }) => {
@@ -97,7 +96,7 @@ test('writing words under pasted chords opens a row for them and leaves the chor
     for (const c of [0, 1, 2]) expect(Math.abs((await centerX(chord(app, c + 3))) - original[c])).toBeLessThan(0.6);
   }
   expect((await line(app, 1).textContent())!.trimEnd()).toBe('שלום לך עולם יפה מאוד');
-  expect(await top(app, 2)).toBeGreaterThan(before + 12);
+  expect(await top(app, 2)).toBeGreaterThan(before + 8);
 });
 
 test('Enter and arrows treat the space under far chords as the end of the line', async ({ app }) => {
@@ -120,4 +119,51 @@ test('Enter and arrows treat the space under far chords as the end of the line',
   await app.keyboard.type('חדש');
   expect((await app.locator('.block.line').allTextContents()).map((s) => s.trimEnd())).toEqual(['שלום', 'חדש', 'אסוף']);
   expect(await names(app, 0)).toEqual(['G']);
+});
+
+const wordsTop = (app: Page) => app.locator('.block.line').evaluateAll((els) => els.filter((e) => e.textContent!.trim()).map((e) => {
+  const range = document.createRange();
+  range.selectNodeContents(e);
+  return range.getBoundingClientRect().top;
+}));
+
+test('adding chords to a line with an empty line above it moves no words', async ({ app }) => {
+  await openSong(app, { lines: [{ text: 'בית', kind: 'section' }, '', 'מי יודע כל כאב?', '', 'מי רופא לשבורי לב?', '', 'יוצר אור וחושך', '', 'מי יושב על כיסא דין?', 'מתכסה ברחמים'] });
+  await app.getByRole('button', { name: 'אקורדים', exact: true }).click();
+  const before = await wordsTop(app);
+  // Once on the word itself and once in the space above it.
+  for (const [n, [i, up]] of [[2, 0], [4, 14], [6, 0], [8, 14]].entries()) {
+    const l = (await letters(line(app, i)))[3];
+    await app.mouse.click(Math.round(l.x), l.y - up);
+    await app.locator('.picker input').fill('Fm');
+    await app.keyboard.press('Enter');
+    expect(await names(app, i)).toEqual(['Fm']);
+    expect(await app.locator('.chord-label').count()).toBe(n + 1);
+    (await wordsTop(app)).forEach((y, w) => expect(Math.abs(y - before[w])).toBeLessThan(0.1));
+  }
+  // The chord sits between the line above and its own words, touching neither.
+  const chordBox = (await chord(app, 1).boundingBox())!;
+  const own = await letters(line(app, 4));
+  const above = await letters(line(app, 2));
+  expect(chordBox.y + chordBox.height / 2).toBeLessThan(own[0].y - 12);
+  expect(chordBox.y + chordBox.height / 2).toBeGreaterThan(above[0].y + 14);
+});
+
+test('an empty line still shows as a break between verses that have chords', async ({ app }) => {
+  const l = (text: string) => ({ text, chords: [{ at: 1, symbol: 'Am' }] });
+  await openSong(app, { lines: [l('אחת'), l('שתיים'), '', l('שלוש'), l('ארבע')] });
+  const [a, b, c, d] = await wordsTop(app);
+  expect(c - b).toBeGreaterThan(b - a + 9);
+  expect(d - c).toBeCloseTo(b - a, 0);
+});
+
+test('in chord mode every height between the first and last line takes a chord', async ({ app }) => {
+  await openSong(app, { lines: ['אחת', '', 'שתיים', '', { text: 'שלוש', chords: [{ at: 1, symbol: 'Am' }] }, 'ארבע', '', '', 'חמש'] });
+  await app.getByRole('button', { name: 'אקורדים', exact: true }).click();
+  const first = (await line(app, 0).boundingBox())!;
+  const last = (await line(app, 8).boundingBox())!;
+  for (let y = Math.ceil(first.y) + 1; y < last.y + last.height; y += 2) {
+    await app.mouse.move(first.x + 100, y);
+    await expect(app.locator('.ghost'), `height ${y}`).toHaveCount(1);
+  }
 });
