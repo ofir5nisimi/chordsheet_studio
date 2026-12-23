@@ -144,6 +144,66 @@ test.describe('phone', () => {
     });
   }
 
+  test('shows the column of the cursor, and 2 starts writing in column 2', async ({ app }) => {
+    await openSong(app, { title: 'פרח', lines: ['שם בעפר ותכלת', 'חלקת שלום ישנה', 'נומי פרח נומי'] });
+    const bar = app.getByRole('group', { name: 'עמודות' });
+    const one = bar.getByRole('button', { name: 'מעבר לעמודה 1' });
+    const two = bar.getByRole('button', { name: 'מעבר לעמודה 2' });
+    await line(app, 1).tap();
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    await expect(two).toHaveAttribute('aria-pressed', 'false');
+
+    await two.tap();
+    await expect(two).toHaveAttribute('aria-pressed', 'true');
+    await app.keyboard.type('בית שני');
+    await app.keyboard.press('Enter');
+    await app.keyboard.type('עוד שורה');
+    await expect(app.locator('.column-label')).toHaveText('עמודה 2');
+
+    // Back to the first column: it goes on after its last line, and the second one stays as it is.
+    await one.tap();
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+    await app.keyboard.press('Enter');
+    await app.keyboard.type('סוף הבית');
+    await two.tap();
+    await app.keyboard.type('!');
+    await expect(app.locator('.block.line')).toHaveText(['שם בעפר ותכלת', 'חלקת שלום ישנה', 'נומי פרח נומי', 'סוף הבית', 'בית שני', 'עוד שורה!']);
+
+    // A tap on a line of the other column changes the mark too.
+    await line(app, 0).tap();
+    await expect(one).toHaveAttribute('aria-pressed', 'true');
+
+    // On the printed page they really are two columns.
+    const items = (await print(app)).flat();
+    const x = (s: string) => items.find((i) => i.s.includes(s))!.x;
+    expect(x('שני')).toBeLessThan(x('חלקת') - 150);
+    expect(Math.abs(x('עוד') - x('שני'))).toBeLessThan(80);
+  });
+
+  test('the column buttons follow the page of the cursor, and stay clear of it', async ({ app }) => {
+    await openSong(app, { settings: { columns: 3 }, lines: Array.from({ length: 200 }, (_, i) => `שורה מספר ${i + 1}`) });
+    const bar = app.getByRole('group', { name: 'עמודות' });
+    await line(app, 0).tap();
+    await bar.getByRole('button', { name: 'מעבר לעמודה 3' }).tap();
+    await expect(bar.getByRole('button', { name: 'מעבר לעמודה 3' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(bar).toContainText('דף 1');
+    const caret = () => app.evaluate(() => getSelection()!.getRangeAt(0).startContainer.parentElement!.closest('.block')!.getBoundingClientRect().toJSON() as DOMRect);
+    const clear = async () => {
+      const [c, b, top] = [await caret(), (await bar.boundingBox())!, (await app.locator('.topbar').boundingBox())!];
+      expect(c.bottom).toBeLessThanOrEqual(b.y);
+      expect(c.top).toBeGreaterThanOrEqual(top.y + top.height);
+    };
+    await clear();
+    await app.setViewportSize({ width: 390, height: 350 });
+    for (let i = 0; i < 6; i++) await app.keyboard.press('ArrowDown');
+    await expect(bar).toContainText('דף 2');
+    await expect(bar.getByRole('button', { name: 'מעבר לעמודה 1' })).toHaveAttribute('aria-pressed', 'true');
+    await clear();
+    const before = await app.evaluate(() => scrollY);
+    await app.keyboard.type('אב');
+    expect(Math.abs((await app.evaluate(() => scrollY)) - before)).toBeLessThan(2);
+  });
+
   test('with the settings open a tap only selects the line', async ({ app }) => {
     await openSong(app, SONG);
     await app.getByRole('button', { name: 'אקורדים', exact: true }).tap();

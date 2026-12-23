@@ -76,9 +76,10 @@ export function Sections({ editor, scale, t, onToast }: Props) {
       })}
       {layout.boxes.map((box, i) => {
         const node = box.isLine ? doc.nodeAt(box.pos)! : null;
-        const above = layout.boxes[i - 1];
-        // On the paper only where a column really starts here.
-        if (!node?.attrs.columnBreak || (layout.paper && above.isLine && above.page === box.page && above.column === box.column)) return null;
+        if (!node?.attrs.columnBreak) return null;
+        // Only where a column of the printed page really starts.
+        const { boxes } = editor.onPaper();
+        if (boxes[i - 1].isLine && boxes[i - 1].page === boxes[i].page && boxes[i - 1].column === boxes[i].column) return null;
         return (
           <button
             key={`break${box.pos}`}
@@ -89,7 +90,7 @@ export function Sections({ editor, scale, t, onToast }: Props) {
             style={{ [settings.dir === 'rtl' ? 'left' : 'right']: settings.dir === 'rtl' ? box.x : layout.width - box.x - box.width, top: box.y - (node.attrs.kind === 'section' ? 24 : 18) }}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor.removeColumnBreak(box.pos)}
-          >{t.columnBreak}<X /></button>
+          >{layout.paper ? t.columnBreak : t.columnNumber(boxes[i].column + 1)}<X /></button>
         );
       })}
       {menu && (

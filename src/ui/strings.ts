@@ -17,7 +17,7 @@ const he = {
     ['בית עם אותם אקורדים', 'לחצו על שלוש הנקודות ליד שם הבית ובחרו שכפול. האקורדים נשארים, ורק המילים מתחלפות.'],
     ['אותם אקורדים בשורה אחרת', 'בחרו שורה, לחצו העתקה, בחרו שורה אחרת ולחצו הדבקה.'],
     ['הרבה אקורדים בשורה', 'בחרו שורה והגדילו את ריווח האותיות.'],
-    ['עמודה חדשה', 'לחצו בתוך עמודה ריקה והתחילו לכתוב.'],
+    ['עמודה חדשה', 'לחצו בתוך עמודה ריקה והתחילו לכתוב. בטלפון לוחצים על המספר שלה בתחתית המסך.'],
     ['שמירה', 'כל שינוי נשמר מעצמו בדפדפן הזה. גיבוי כל השירים שומר אותם גם כקובץ במכשיר.'],
   ] as [string, string][],
   keyItems: [
@@ -37,7 +37,7 @@ const he = {
   zoom: 'תצוגה', zoomIn: 'הגדלת התצוגה', zoomOut: 'הקטנת התצוגה', zoomFit: 'התאמה לרוחב',
   pages: (n: number) => (n === 1 ? 'דף אחד' : `${n} דפים`), page: (n: number, of: number) => `דף ${n} מתוך ${of}`,
   title: 'שם השיר', artist: 'אמן', line: 'כתבו או הדביקו כאן את המילים',
-  chordName: 'אקורד', chordExample: 'למשל Am7 או C/E', useText: (s: string) => `הוספת "${s}" כטקסט`, removeChord: 'מחיקת האקורד', add: 'הוספה', change: 'שינוי', columnBreak: 'עמודה חדשה',
+  chordName: 'אקורד', chordExample: 'למשל Am7 או C/E', useText: (s: string) => `הוספת "${s}" כטקסט`, removeChord: 'מחיקת האקורד', add: 'הוספה', change: 'שינוי', columnWord: 'עמודה', columnNumber: (n: number) => `עמודה ${n}`, columnOnPage: (page: number) => `דף ${page}, עמודה`, goToColumn: (n: number) => `מעבר לעמודה ${n}`, columnBreak: 'עמודה חדשה',
   otherLanguage: 'English',
 };
 
@@ -62,7 +62,7 @@ const en: Strings = {
     ['A verse with the same chords', 'Click the three dots next to the section name and choose Duplicate. The chords stay and only the words change.'],
     ['The same chords on another line', 'Select a line, click Copy, select another line and click Paste.'],
     ['Many chords in one line', 'Select the line and increase its letter spacing.'],
-    ['New column', 'Click inside an empty column and start typing.'],
+    ['New column', 'Click inside an empty column and start typing. On a phone, tap its number at the bottom of the screen.'],
     ['Saving', 'Every change is saved in this browser by itself. Back up all songs also keeps them as a file on your device.'],
   ],
   keyItems: [
@@ -82,7 +82,7 @@ const en: Strings = {
   zoom: 'View', zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomFit: 'Fit width',
   pages: (n) => (n === 1 ? 'One page' : `${n} pages`), page: (n, of) => `Page ${n} of ${of}`,
   title: 'Song title', artist: 'Artist', line: 'Type or paste the lyrics here',
-  chordName: 'Chord', chordExample: 'e.g. Am7 or C/E', useText: (s) => `Add "${s}" as text`, removeChord: 'Delete chord', add: 'Add', change: 'Change', columnBreak: 'New column',
+  chordName: 'Chord', chordExample: 'e.g. Am7 or C/E', useText: (s) => `Add "${s}" as text`, removeChord: 'Delete chord', add: 'Add', change: 'Change', columnWord: 'Column', columnNumber: (n) => `Column ${n}`, columnOnPage: (page) => `Page ${page}, column`, goToColumn: (n) => `Go to column ${n}`, columnBreak: 'New column',
   otherLanguage: 'עברית',
 };
 

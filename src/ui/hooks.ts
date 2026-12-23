@@ -28,6 +28,12 @@ export function visibleArea(el: Element) {
   return { left: Math.max(0, stage.left), right: Math.min(innerWidth, stage.right), top: Math.max(bar, stage.top), bottom: Math.min(innerHeight, stage.bottom) };
 }
 
+/** Some browsers put the keyboard over the page instead of making the page smaller: this lifts a strip above it. */
+export function aboveKeyboard(el: HTMLElement, gap = 0) {
+  const view = visualViewport!;
+  el.style.bottom = `${Math.max(0, innerHeight - view.height - view.offsetTop) + gap}px`;
+}
+
 /** Keeps the text cursor where it is when a button is pressed. */
 export const keepFocus = (e: React.MouseEvent) => (e.target as Element).closest('button') && e.preventDefault();
 

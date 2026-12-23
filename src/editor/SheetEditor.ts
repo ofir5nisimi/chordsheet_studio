@@ -149,7 +149,7 @@ export class SheetEditor {
   private snapshot!: EditorSnapshot;
   private scale = 1;
   private reading: Reading | null = null;
-  private counted: { doc: Node; pages: number } | null = null;
+  private counted: { doc: Node; layout: Layout } | null = null;
   private mode: Mode = 'text';
   private selectedChord: string | null = null;
   private picker: Picker | null = null;
@@ -246,15 +246,28 @@ export class SheetEditor {
     this.refresh();
   }
 
-  /** Number of printed pages, also while the pages are not shown. */
-  countPages = (): number => {
-    if (!this.reading) return this.snapshot.layout.pages;
+  /** Where everything is on the printed pages, also while the pages are not shown. */
+  onPaper = (): Layout => {
+    if (!this.reading) return this.snapshot.layout;
     if (this.counted?.doc !== this.doc) {
-      this.counted = { doc: this.doc, pages: this.arrange(this.settings, true).pages };
+      this.counted = { doc: this.doc, layout: this.arrange(this.settings, true) };
       this.arrange(this.settings);
     }
-    return this.counted.pages;
+    return this.counted.layout;
   };
+
+  countPages = (): number => this.onPaper().pages;
+
+  /** The printed column the cursor is in, counted from 0 over all pages. -1 in the title. */
+  cursorColumn = (): number => {
+    const box = this.onPaper().boxes[this.view.state.selection.$head.index(0)];
+    return box?.isLine ? this.columnOf(box) : -1;
+  };
+
+  /** Keeps the cursor clear of what lies over the top and bottom of a phone screen. */
+  setCovered(on: boolean) {
+    this.view.setProps({ scrollMargin: on ? { top: 64, bottom: 84, left: 0, right: 0 } : 5, scrollThreshold: on ? { top: 56, bottom: 76, left: 0, right: 0 } : 0 });
+  }
 
   setPlaceholders(placeholders: { title: string; artist: string; line: string }) {
     this.placeholders = placeholders;
@@ -311,6 +324,7 @@ export class SheetEditor {
 
   private refresh() {
     if (!this.view) return;
+    this.counted = null;
     this.emit(this.arrange(this.settings));
   }
 
@@ -499,9 +513,9 @@ export class SheetEditor {
 
   /** The column that a break inside a line, or before it, leads to. A line that starts its column is already there. */
   private columnAfter = (line: number, inside: boolean): number => {
-    const { boxes, paper } = this.snapshot.layout;
+    const { boxes } = this.onPaper();
     const index = boxes.findIndex((b) => b.pos === line);
-    if (!paper || index < 2) return 0;
+    if (index < 2) return 0;
     const column = this.columnOf(boxes[index]);
     return !inside && index > 2 && this.columnOf(boxes[index - 1]) < column ? column : column + 1;
   };
@@ -509,12 +523,27 @@ export class SheetEditor {
   /** For clicks in a column that has no text yet: start writing there, even if the column before it is not full. */
   startColumn(clientX: number, clientY: number): boolean {
     const { x, y } = this.toSheet(clientX, clientY);
-    let missing = this.emptyColumnAt(x, y);
-    if (!missing) return false;
+    const missing = this.emptyColumnAt(x, y);
+    if (missing) this.addColumns(missing);
+    return missing > 0;
+  }
+
+  /** Moves the cursor to a printed column, counted from 0 over all pages. A column without text is started. */
+  goToColumn(column: number) {
+    if (this.cursorColumn() === column) return this.view.focus();
+    const { boxes } = this.onPaper();
+    const missing = column - this.columnOf(boxes[boxes.length - 1]);
+    if (missing > 0) return this.addColumns(missing);
+    const line = boxes.filter((b) => b.isLine && this.columnOf(b) <= column).pop()!.pos;
+    this.setCursor(line + 1 + this.doc.nodeAt(line)!.content.size);
+    this.view.focus();
+  }
+
+  private addColumns(missing: number) {
     const { doc } = this;
     const tr = closeHistory(this.view.state.tr);
     const last = doc.lastChild!;
-    let column = this.columnOf(this.snapshot.layout.boxes[doc.childCount - 1]);
+    let column = this.columnOf(this.onPaper().boxes[doc.childCount - 1]);
     // An empty line left at the end moves to the new column, instead of staying behind.
     if (!last.content.size && !last.attrs.columnBreak && doc.childCount > 3) {
       const at = doc.content.size - last.nodeSize;
@@ -525,7 +554,6 @@ export class SheetEditor {
     tr.setSelection(TextSelection.atEnd(tr.doc));
     this.view.dispatch(tr.scrollIntoView());
     this.view.focus();
-    return true;
   }
 
   /** For clicks on empty paper: put the cursor in the nearest line. */

@@ -1,6 +1,7 @@
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { ChevronDown, ListMusic, Minus, PanelRight, Plus, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
 import type { Mode, SheetEditor } from '../editor/SheetEditor';
-import { keepFocus, useEditor } from './hooks';
+import { aboveKeyboard, keepFocus, useEditor } from './hooks';
 import type { Strings } from './strings';
 
 export type SaveState = 'saved' | 'saving' | 'failed';
@@ -79,6 +80,35 @@ export function PhoneBar({ editor, t, saveState, panelOpen, onSongs, onMode, onP
       <button className="icon quiet" title={t.settings} aria-label={t.settings} aria-expanded={panelOpen} onClick={onPanel}><SlidersHorizontal /></button>
       {saveState === 'failed' && <SaveNote state={saveState} t={t} />}
     </header>
+  );
+}
+
+/** On a phone the columns are shown one below the other. This tells which one the cursor is in, and moves to another. */
+export function Columns({ editor, t }: { editor: SheetEditor; t: Strings }) {
+  const { settings, picker } = useEditor(editor);
+  const current = useSyncExternalStore(editor.subscribe, editor.cursorColumn);
+  const pages = useSyncExternalStore(editor.subscribe, editor.countPages);
+  const box = useRef<HTMLDivElement>(null);
+  const hidden = settings.columns === 1 || picker !== null;
+  useLayoutEffect(() => {
+    if (hidden) return;
+    const place = () => aboveKeyboard(box.current!, 12);
+    place();
+    visualViewport!.addEventListener('resize', place);
+    return () => visualViewport!.removeEventListener('resize', place);
+  }, [hidden]);
+  if (hidden) return null;
+  const page = Math.floor(Math.max(0, current) / settings.columns);
+  return (
+    <div ref={box} className="columns" role="group" aria-label={t.columns} onMouseDown={keepFocus}>
+      <span>{pages > 1 ? t.columnOnPage(page + 1) : t.columnWord}</span>
+      <div className="segmented">
+        {Array.from({ length: settings.columns }, (_, i) => {
+          const column = page * settings.columns + i;
+          return <button key={i} aria-pressed={column === current} aria-label={t.goToColumn(i + 1)} title={t.goToColumn(i + 1)} onClick={() => editor.goToColumn(column)}>{i + 1}</button>;
+        })}
+      </div>
+    </div>
   );
 }
 

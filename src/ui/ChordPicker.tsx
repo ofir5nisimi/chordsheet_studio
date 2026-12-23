@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Trash2, X } from 'lucide-react';
 import { normalizeChord, parseChord, suggestChords } from '../music/chord';
 import type { Picker } from '../editor/SheetEditor';
-import { isTouch, keepFocus, PHONE, useMedia, visibleArea } from './hooks';
+import { aboveKeyboard, isTouch, keepFocus, PHONE, useMedia, visibleArea } from './hooks';
 import type { Strings } from './strings';
 
 interface Props {
@@ -48,10 +48,8 @@ export function ChordPicker({ picker, used, scale, offset, t, onPreview, onCommi
     if (!docked) return;
     const show = () => {
       const el = box.current;
-      const view = visualViewport!;
       if (!el) return;
-      // Some browsers put the keyboard over the page instead of making the page smaller.
-      el.style.bottom = `${Math.max(0, innerHeight - view.height - view.offsetTop)}px`;
+      aboveKeyboard(el);
       const top = document.querySelector('.sheet')!.getBoundingClientRect().top + y * scale;
       const bar = document.querySelector('.topbar')!.getBoundingClientRect().bottom;
       const below = top + offset + 12 - el.getBoundingClientRect().top;

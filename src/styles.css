@@ -244,6 +244,8 @@ body:has(.docked) [data-size='phone'] .stage { padding-bottom: 220px; }
 .toast button { background: none; border: 0; color: #a9c8ff; min-height: 0; padding: 0; }
 
 .print-copy { display: none; }
+[data-size='phone'] .columns { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 4px; padding-inline-start: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--float); font-weight: 500; white-space: nowrap; z-index: 6; }
+[data-size='phone'] .columns button { min-width: 46px; min-height: 40px; font-size: 16px; }
 [data-size='phone'] .toast { inset-block: 58px auto; width: max-content; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @page { size: 210mm 297mm; margin: 0; }

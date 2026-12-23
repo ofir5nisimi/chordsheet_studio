@@ -10,7 +10,7 @@ import {
   currentSongId, deleteSong, fromFile, importLegacySongs, listSongs, loadSong, oldSongsLeft, PREFIX, readBackup, restoreBackup, restoreSong, saveSong, setCurrentSongId, songKey, toBackup, toFile, type StoredSong,
 } from '../song/library';
 import { makeSong, newId, readSong } from '../song/schema';
-import { PhoneBar, TopBar, Zoom, type SaveState } from './Bars';
+import { Columns, PhoneBar, TopBar, Zoom, type SaveState } from './Bars';
 import { Help } from './Help';
 import { isTouch, PHONE, useMedia } from './hooks';
 import { Panel } from './Panel';
@@ -144,6 +144,7 @@ export function App() {
   // While the settings are open, or chords are placed, a tap on a line selects it without opening the keyboard.
   const mode = useSyncExternalStore(editor?.subscribe ?? never, () => editor?.getSnapshot().mode ?? 'text');
   useEffect(() => {
+    editor?.setCovered(phone);
     editor?.setKeyboard(!(phone && (panelOpen || mode === 'chords')));
   }, [editor, phone, panelOpen, mode]);
 
@@ -408,7 +409,7 @@ export function App() {
           </SizedSheet>
         </main>
         {!phone && zoomControl}
-        {phone && panelOpen && panel}
+        {phone && (panelOpen ? panel : editor && <Columns editor={editor} t={t} />)}
       </div>
       {!phone && panel}
       <input
