@@ -431,6 +431,40 @@ export class SheetEditor {
     return start + (after && !lastInRow ? near.to : near.from);
   }
 
+  /** The empty column under a point, counted from the last column that has text. 0 when there is none. */
+  private emptyColumnAt(x: number, y: number): number {
+    const { columns, dir } = this.settings;
+    const { boxes, headerHeight } = this.snapshot.layout;
+    const last = boxes[boxes.length - 1];
+    const top = pageTop(last.page) + MARGIN + (last.page ? 0 : headerHeight);
+    if (y < top - 4 || y > pageTop(last.page) + PAGE_H) return 0;
+    for (let c = last.column + 1; c < columns; c++) {
+      const left = columnLeft(c, columns, dir);
+      if (x >= left - 4 && x <= left + columnWidth(columns) + 4) return c - last.column;
+    }
+    return 0;
+  }
+
+  /** For clicks in a column that has no text yet: start writing there, even if the column before it is not full. */
+  startColumn(clientX: number, clientY: number): boolean {
+    const { x, y } = this.toSheet(clientX, clientY);
+    let missing = this.emptyColumnAt(x, y);
+    if (!missing) return false;
+    const { doc } = this;
+    const tr = closeHistory(this.view.state.tr);
+    const last = doc.lastChild!;
+    // An empty line left at the end moves to the new column, instead of staying behind.
+    if (!last.content.size && !last.attrs.columnBreak && doc.childCount > 3) {
+      tr.setNodeAttribute(doc.content.size - last.nodeSize, 'columnBreak', true);
+      missing--;
+    }
+    for (; missing > 0; missing--) tr.insert(tr.doc.content.size, lineType.create({ columnBreak: true }));
+    tr.setSelection(TextSelection.atEnd(tr.doc));
+    this.view.dispatch(tr.scrollIntoView());
+    this.view.focus();
+    return true;
+  }
+
   /** For clicks on empty paper: put the cursor in the nearest line. */
   focusNearest(clientX: number, clientY: number) {
     const { x, y } = this.toSheet(clientX, clientY);

@@ -117,7 +117,7 @@ function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: S
       if (!target.closest('.block')) {
         e.preventDefault();
         e.stopPropagation();
-        editor.focusNearest(e.clientX, e.clientY);
+        if (wasOpen || !editor.startColumn(e.clientX, e.clientY)) editor.focusNearest(e.clientX, e.clientY);
       }
     };
     paper.addEventListener('pointermove', onMove);

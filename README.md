@@ -20,7 +20,7 @@ A web app for writing song sheets with chords, in Hebrew and English. What you s
 | Key | Action |
 | --- | --- |
 | Ctrl+K | Chord at the cursor |
-| Ctrl+Enter | Move to the next column |
+| Ctrl+Enter, or a click in an empty column | Go on in the next column |
 | Tab / Shift+Tab | Select the words of the next / previous line |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+O | My songs |
