@@ -9,13 +9,19 @@ export interface SongSettings {
   fontSize: number;
   separators: boolean;
   transpose: number;
+  /** Fret of the capo, 0 for none. The page shows the chords that are played, which are this much lower than heard. */
+  capo: number;
 }
 
 /** Widest space that can be added between the letters of a line, in ems. */
 export const SPACING_MAX = 1;
 export const FONT_MIN = 9;
 export const FONT_MAX = 24;
-export const DEFAULTS: SongSettings = { dir: 'rtl', columns: 2, fontSize: 14, separators: true, transpose: 0 };
+export const DEFAULTS: SongSettings = { dir: 'rtl', columns: 2, fontSize: 14, separators: true, transpose: 0, capo: 0 };
+export const CAPO_MAX = 11;
+
+/** How far the chords on the page are from the ones that are stored. */
+export const shiftOf = ({ transpose, capo }: SongSettings) => transpose - capo;
 
 const oneOf = (...allowed: unknown[]) => (value: unknown) => {
   if (!allowed.includes(value)) throw new RangeError(`Unexpected value ${String(value)}`);
@@ -38,6 +44,7 @@ export const schema = new Schema({
         fontSize: { default: DEFAULTS.fontSize, validate: within(FONT_MIN, FONT_MAX) },
         separators: { default: DEFAULTS.separators, validate: 'boolean' },
         transpose: { default: DEFAULTS.transpose, validate: within(-11, 11) },
+        capo: { default: DEFAULTS.capo, validate: within(0, CAPO_MAX) },
       },
     },
     title: {

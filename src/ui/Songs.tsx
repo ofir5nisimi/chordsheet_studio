@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArchiveRestore, CircleHelp, Download, FolderOpen, Languages, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArchiveRestore, CircleHelp, ClipboardPaste, Download, FolderOpen, Languages, Plus, Search, Trash2, X } from 'lucide-react';
 import type { StoredSong } from '../song/library';
 import type { Strings } from './strings';
 
@@ -10,6 +10,7 @@ export interface SongsProps {
   t: Strings;
   onOpen: (id: string) => void;
   onNew: () => void;
+  onPaste: () => void;
   onDelete: (song: StoredSong) => void;
   onImport: () => void;
   onBackup: () => void;
@@ -36,7 +37,7 @@ export function SongsDrawer({ onClose, children, ...props }: SongsProps & { onCl
   );
 }
 
-function SongList({ songs, currentId, oldSongs, t, onOpen, onNew, onDelete, onImport, onBackup, onImportOld, onLanguage, onHelp, onClose }: SongsProps & { onClose?: () => void }) {
+function SongList({ songs, currentId, oldSongs, t, onOpen, onNew, onPaste, onDelete, onImport, onBackup, onImportOld, onLanguage, onHelp, onClose }: SongsProps & { onClose?: () => void }) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const found = songs.filter((s) => `${s.title} ${s.artist}`.toLowerCase().includes(q));
@@ -70,6 +71,7 @@ function SongList({ songs, currentId, oldSongs, t, onOpen, onNew, onDelete, onIm
         {found.length === 0 && (q || !isNew) && <li className="empty">{t.noMatch}</li>}
       </ul>
       <footer>
+        <button onClick={onPaste}><ClipboardPaste />{t.pasteSong}</button>
         {oldSongs > 0 && <button onClick={onImportOld}><ArchiveRestore />{t.importOld(oldSongs)}</button>}
         <button disabled={!songs.length} onClick={onBackup}><Download />{t.backupAll}</button>
         <button onClick={onImport}><FolderOpen />{t.importFile}</button>

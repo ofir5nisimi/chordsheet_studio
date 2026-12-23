@@ -3,7 +3,7 @@ import type { Node } from 'prosemirror-model';
 import { EditorState, Plugin, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import { EditorView, type NodeView } from 'prosemirror-view';
 import { guessKey, keyName, normalizeChord, songUsesFlats, transposeChord } from '../music/chord';
-import { chordType, FONT_MIN, lineType, newId, schema, SPACING_MAX, settingsOf, type LineKind, type SongSettings } from '../song/schema';
+import { chordType, FONT_MIN, lineType, newId, schema, SPACING_MAX, settingsOf, type LineKind, type SongSettings, shiftOf } from '../song/schema';
 import { columnLeft, columnWidth, flow, MARGIN, PAGE_H, PAGE_W, type Slot } from './flow';
 import { clusters, isRtlText, type Cluster } from './measure';
 import { CHORD_EDIT, CHORDS_HELD, chordsIn, songPlugins, type ChordAt } from './plugins';
@@ -106,7 +106,10 @@ export interface EditorSnapshot {
   cursorLine: number | null;
   /** The lines the text selection touches. */
   selected: number[];
+  /** The key that is heard. */
   songKey: string | null;
+  /** The key of the chords on the page, which is another one when there is a capo. */
+  playedKey: string | null;
   usedChords: string[];
   canPasteChords: boolean;
   canPasteSection: boolean;
@@ -191,7 +194,10 @@ export class SheetEditor {
           'Shift-ArrowUp': vertical(-1, true),
           'Shift-ArrowDown': vertical(1, true),
           'Mod-k': () => this.openPickerAtCursor(),
-        }, this.columnAfter),
+        }, this.columnAfter, (chords, first, count) => {
+          this.loosen(first, count);
+          this.chordsPasted?.(chords);
+        }),
         new Plugin({
           view: () => ({ update: () => this.refresh() }),
           props: {
@@ -216,6 +222,12 @@ export class SheetEditor {
   }
 
   // ---- State for the interface -------------------------------------------------------------
+
+  private chordsPasted: ((chords: number) => void) | null = null;
+  /** The listener gets the number of chords found in pasted text. */
+  onChordsPasted(listener: (chords: number) => void) {
+    this.chordsPasted = listener;
+  }
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -296,9 +308,11 @@ export class SheetEditor {
     const { state } = this.view;
     const raw = chordsIn(state.doc).map((c) => c.symbol);
     const settings = settingsOf(state.doc);
-    const flats = songUsesFlats(raw, settings.transpose);
-    const shown = raw.map((s) => transposeChord(s, settings.transpose, flats));
-    const key = guessKey(shown);
+    const shift = shiftOf(settings);
+    const flats = songUsesFlats(raw, shift);
+    const shown = raw.map((s) => transposeChord(s, shift, flats));
+    const played = guessKey(shown);
+    const key = played && { ...played, tonic: (played.tonic + settings.capo) % 12 };
     const line = state.selection.$from.parent;
     this.snapshot = {
       doc: state.doc,
@@ -313,7 +327,8 @@ export class SheetEditor {
       cursorLine: line.type === lineType ? state.selection.$from.before() : null,
       selected: this.selectedLines().map((l) => l.pos),
       songKey: key && keyName(key),
-      usedChords: [...new Set(shown)],
+      playedKey: played && keyName(played),
+      usedChords: [...new Set(shown)].filter((s) => /[\p{L}\p{N}]/u.test(s)),
       canPasteChords: this.copied.length > 0,
       canPasteSection: this.copiedSection !== null,
     };
@@ -330,7 +345,8 @@ export class SheetEditor {
 
   /** Places every block on the pages, then reads back where the chords' letters ended up. */
   private arrange(settings: SongSettings, paper = !this.reading): Layout {
-    const { fontSize, columns, dir, transpose } = settings;
+    const { fontSize, columns, dir } = settings;
+    const shift = shiftOf(settings);
     const root = this.view.dom as HTMLElement;
     const { reading } = this;
     const margin = paper ? MARGIN : reading!.margin;
@@ -401,7 +417,7 @@ export class SheetEditor {
     root.style.height = `${height}px`;
 
     const origin = this.sheet.getBoundingClientRect();
-    const flats = songUsesFlats(chordsIn(this.doc).map((c) => c.symbol), transpose);
+    const flats = songUsesFlats(chordsIn(this.doc).map((c) => c.symbol), shift);
     const chords: ChordBox[] = [];
     blocks.forEach((b, i) => {
       if (!b.hasChords) return;
@@ -412,7 +428,7 @@ export class SheetEditor {
         const row = this.rowAt(boxes[i], (rect.top + rect.height / 2 - origin.top) / this.scale);
         chords.push({
           id: chord.id,
-          symbol: transposeChord(chord.symbol, transpose, flats),
+          symbol: transposeChord(chord.symbol, shift, flats),
           x: (rect.left + rect.width / 2 - origin.left) / this.scale - (b.node.attrs.spacing * fontSize) / 2 + chord.dx * fontSize,
           y: boxes[i].y + row * b.rowHeight + (b.hasWords ? 0 : fontSize * CHORDS_ONLY_DROP),
         });
@@ -646,8 +662,8 @@ export class SheetEditor {
   /** Turns a chord as shown on the page into the one stored in the song's original key. */
   private toStored(shown: string): string {
     const symbol = normalizeChord(shown);
-    const { transpose } = this.settings;
-    return transpose ? transposeChord(symbol, -transpose, songUsesFlats(chordsIn(this.doc).map((c) => c.symbol), 0)) : symbol;
+    const shift = shiftOf(this.settings);
+    return shift ? transposeChord(symbol, -shift, songUsesFlats(chordsIn(this.doc).map((c) => c.symbol), 0)) : symbol;
   }
 
   /** Confirms the picker: adds a chord at the exact spot, or changes the one being edited. */
@@ -1056,6 +1072,28 @@ export class SheetEditor {
     for (const line of lines) tr.setNodeAttribute(line, 'spacing', value);
     this.dispatchChords(tr, joinWith);
     return tr;
+  }
+
+  /** Adds letter spacing to pasted lines whose chords would otherwise touch, only as much as they need. */
+  loosen(first: number, count: number) {
+    const { chords } = this.snapshot.layout;
+    const { fontSize } = this.settings;
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = `700 ${fontSize}px ${getComputedStyle(this.view.dom).fontFamily}`;
+    const { tr } = this.view.state;
+    this.doc.forEach((node, pos, index) => {
+      if (index < first || index >= first + count || node.attrs.spacing) return;
+      let spacing = 0;
+      const row = chordsIn(node).map((c) => ({ at: c.from, box: chords.find((b) => b.id === c.id)! }));
+      for (let i = 1; i < row.length; i++) {
+        const [a, b] = [row[i - 1], row[i]];
+        if (Math.abs(a.box.y - b.box.y) > 1) continue;
+        const needed = (ctx.measureText(a.box.symbol).width + ctx.measureText(b.box.symbol).width) / 2 + fontSize * 0.3;
+        spacing = Math.max(spacing, (needed - Math.abs(a.box.x - b.box.x)) / (b.at - a.at) / fontSize);
+      }
+      if (spacing > 0) tr.setNodeAttribute(pos, 'spacing', Math.min(0.6, Math.ceil(spacing * 20) / 20));
+    });
+    if (tr.docChanged) this.view.dispatch(tr.setMeta('addToHistory', false));
   }
 
   removeColumnBreak(line: number) {

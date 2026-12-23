@@ -9,11 +9,13 @@ import { snapshotPages } from '../output/snapshot';
 import {
   currentSongId, deleteSong, fromFile, importLegacySongs, listSongs, loadSong, oldSongsLeft, PREFIX, readBackup, restoreBackup, restoreSong, saveSong, setCurrentSongId, songKey, toBackup, toFile, type StoredSong,
 } from '../song/library';
+import { measureOf, readSongText, textRows, toHeard } from '../song/paste';
 import { makeSong, newId, readSong } from '../song/schema';
 import { Columns, PhoneBar, TopBar, Zoom, type SaveState } from './Bars';
 import { Help } from './Help';
 import { isTouch, PHONE, useMedia } from './hooks';
 import { Panel } from './Panel';
+import { PasteSong } from './PasteSong';
 import { Sheet } from './Sheet';
 import { SongsDrawer, SongsPane, type SongsProps } from './Songs';
 import { STRINGS, type Language } from './strings';
@@ -66,6 +68,7 @@ export function App() {
   const [songsDocked, setSongsDocked] = useState(() => localStorage.getItem('chordsheet:songs') !== 'hidden');
   const [drawer, setDrawer] = useState(false);
   const [help, setHelp] = useState(false);
+  const [pasting, setPasting] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [showPaper, setShowPaper] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -147,6 +150,10 @@ export function App() {
     editor?.setCovered(phone);
     editor?.setKeyboard(!(phone && (panelOpen || mode === 'chords')));
   }, [editor, phone, panelOpen, mode]);
+
+  useEffect(() => {
+    editor?.onChordsPasted((chords) => setToast({ text: t.chordsFound(chords) }));
+  }, [editor, t]);
 
   // ---- Saving: every change is stored by itself --------------------------------------------
 
@@ -258,6 +265,22 @@ export function App() {
     }
   };
 
+  /** A new song from text that was copied somewhere else. */
+  const pasteSong = (text: string, html: string) => {
+    setPasting(false);
+    const song = readSongText(text, measureOf(html));
+    const plain = () => {
+      const dir = /[\u0590-\u05FF]/.test(text) ? ('rtl' as const) : ('ltr' as const);
+      return makeSong({ settings: { dir }, lines: textRows(text).map((row) => ({ text: row })) });
+    };
+    const doc = song ? makeSong({ title: song.title, artist: song.artist, settings: { dir: song.dir, capo: song.capo }, lines: toHeard(song.lines, -song.capo) }) : plain();
+    const saved = saveSong(newId(), doc);
+    setSongs(listSongs());
+    switchTo({ id: saved.id, createdAt: saved.createdAt, doc });
+    if (song) editor!.loosen(2, doc.childCount);
+    setToast({ text: song ? t.chordsFound(song.chords) : t.noChords });
+  };
+
   const removeSong = (removed: StoredSong) => {
     if (removed.id === songId) flush();
     const song = loadSong(removed.id) ?? removed;
@@ -348,6 +371,10 @@ export function App() {
       editor!.setMode('text');
       setTimeout(() => editor!.view.focus());
     },
+    onPaste: () => {
+      setDrawer(false);
+      setPasting(true);
+    },
     onDelete: removeSong,
     onImport: () => fileInput.current!.click(),
     onBackup: () => {
@@ -424,6 +451,7 @@ export function App() {
         }}
       />
       {drawer && !(wide && songsDocked) && <SongsDrawer {...list} onClose={() => setDrawer(false)}>{message}</SongsDrawer>}
+      {pasting && <PasteSong t={t} onSong={pasteSong} onClose={() => setPasting(false)} />}
       {help && <Help t={t} onClose={() => setHelp(false)} />}
       {!drawer && message}
     </div>

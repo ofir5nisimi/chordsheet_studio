@@ -4,7 +4,8 @@ import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type Node } from 'prosemirror-model';
 import { Plugin, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { artistType, chordType, lineType, makeLine, newId, schema, sectionName, titleType } from '../song/schema';
+import { measureOf, readSongText, toHeard } from '../song/paste';
+import { artistType, chordType, lineType, makeLine, newId, schema, sectionName, settingsOf, shiftOf, titleType } from '../song/schema';
 
 /** Set on transactions that place or remove chords on purpose. */
 export const CHORD_EDIT = 'chordEdit';
@@ -147,6 +148,38 @@ const chordKeeper = new Plugin({
   },
 });
 
+type OnChords = (chords: number, firstLine: number, lines: number) => void;
+
+/** A copied song goes in as whole lines, with every chord above its letter. False when it has no chords. */
+function pasteChords(view: EditorView, text: string, html: string, onChords: OnChords): boolean {
+  const song = readSongText(text, measureOf(html));
+  if (!song) return false;
+  const { state } = view;
+  const { $from, empty } = state.selection;
+  const tr = state.tr;
+  if (!empty) tr.deleteSelection();
+  const known = chordsIn(tr.doc).map((c) => c.symbol);
+  if (song.capo && !known.length) tr.setDocAttribute('capo', song.capo);
+  const lines = toHeard(song.lines, shiftOf(settingsOf(tr.doc)), known).map(makeLine);
+  for (const [i, value] of [song.title, song.artist].entries()) {
+    const at = i ? tr.doc.child(0).nodeSize : 0;
+    if (value && !tr.doc.child(i).content.size) tr.insertText(value, at + 1);
+  }
+  const $at = tr.doc.resolve(tr.mapping.map($from.pos));
+  // From the title the song goes to the first line.
+  const index = Math.max(2, $at.index(0));
+  const line = tr.doc.child(index);
+  const start = tr.doc.resolve(0).posAtIndex(index);
+  if (!line.content.size) tr.replaceWith(start, start + line.nodeSize, lines);
+  else tr.insert($at.index(0) < 2 ? start : start + line.nodeSize, lines);
+  const first = index + (line.content.size && $at.index(0) >= 2 ? 1 : 0);
+  const end = tr.doc.resolve(0).posAtIndex(first + lines.length);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(end - 1), -1));
+  view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta(CHORD_EDIT, true));
+  onChords(song.chords, first, lines.length);
+  return true;
+}
+
 function pasteText(view: EditorView, text: string): boolean {
   const rows = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\n+$/, '').split('\n');
   const { state } = view;
@@ -208,7 +241,7 @@ function sliceToText(slice: Slice): string {
   return rows.join('\n');
 }
 
-const input = new Plugin({
+const input = (onChords: OnChords) => new Plugin({
   props: {
     handleTextInput(view, from, to, text) {
       if (text !== ']' || from !== to) return false;
@@ -223,16 +256,17 @@ const input = new Plugin({
       const html = event.clipboardData?.getData('text/html') ?? '';
       if (/data-(cs|chord)\b/.test(html)) return false;
       const text = event.clipboardData?.getData('text/plain');
-      return text ? pasteText(view, text) : false;
+      if (!text) return false;
+      return pasteChords(view, text, html, onChords) || pasteText(view, text);
     },
     clipboardTextSerializer: sliceToText,
   },
 });
 
-export const songPlugins = (extraKeys: Record<string, Command>, columnAfter: (line: number, inside: boolean) => number) => [
+export const songPlugins = (extraKeys: Record<string, Command>, columnAfter: (line: number, inside: boolean) => number, onChords: OnChords) => [
   history(),
   chordKeeper,
-  input,
+  input(onChords),
   keymap({
     ...extraKeys,
     'Mod-z': undo,

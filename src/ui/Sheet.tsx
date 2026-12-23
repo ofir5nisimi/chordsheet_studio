@@ -42,6 +42,7 @@ export function Sheet({ initialDoc, scale, reading, selectOnly, t, onReady, onTo
   return (
     <div ref={sheet} className="sheet" style={{ width: reading?.width ?? PAGE_W, transform: `scale(${scale})` }}>
       {editor && <Pages editor={editor} t={t} />}
+      {editor && <Capo editor={editor} />}
       {editor && <SelectedLine editor={editor} />}
       <div ref={host} className="text" />
       {editor && <Chords editor={editor} scale={scale} selectOnly={selectOnly} t={t} />}
@@ -49,6 +50,15 @@ export function Sheet({ initialDoc, scale, reading, selectOnly, t, onReady, onTo
       {editor && <Sections editor={editor} scale={scale} t={t} onToast={onToast} />}
     </div>
   );
+}
+
+/** The capo is part of the printed page, in the language of the song. */
+function Capo({ editor }: { editor: SheetEditor }) {
+  const { layout, settings } = useEditor(editor);
+  const { capo, dir } = settings;
+  if (!capo) return null;
+  const { x, y, width, rowHeight } = layout.boxes[1];
+  return <span className="capo" dir={dir} style={{ top: y, lineHeight: `${rowHeight}px`, [dir === 'rtl' ? 'right' : 'left']: dir === 'rtl' ? layout.width - x - width : x }}>{dir === 'rtl' ? `קאפו ${capo}` : `Capo ${capo}`}</span>;
 }
 
 /** Marks the line that the tools at the side act on. */

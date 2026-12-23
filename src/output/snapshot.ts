@@ -59,7 +59,7 @@ export function snapshotPages(sheet: HTMLElement, scale: number): PageSnapshot[]
     return ascent;
   };
 
-  for (const el of sheet.querySelectorAll<HTMLElement>('.block, .chord-label')) {
+  for (const el of sheet.querySelectorAll<HTMLElement>('.block, .chord-label, .capo')) {
     if (el.closest('[data-screen-only]')) continue;
     const style = getComputedStyle(el);
     const size = parseFloat(style.fontSize);

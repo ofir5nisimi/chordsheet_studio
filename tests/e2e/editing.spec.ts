@@ -89,7 +89,7 @@ test('work is saved while typing and is there after a refresh', async ({ app }) 
   await app.getByRole('button', { name: 'הגדלת הגופן' }).click();
   await app.reload();
   await expect(app.locator('.block.title')).toHaveText('ראשון ושני');
-  await expect(app.locator('.stepper .value').nth(1)).toHaveText('15');
+  await expect(app.getByRole('group', { name: 'גודל גופן' }).locator('.value')).toHaveText('15');
 });
 
 test('songs are listed, opened, deleted and brought back', async ({ app }) => {

@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { ClipboardPaste, Copy, CopyPlus, FileDown, FileText, Minus, Plus, Printer, X } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
-import { FONT_MAX, FONT_MIN, SPACING_MAX } from '../song/schema';
+import { CAPO_MAX, FONT_MAX, FONT_MIN, SPACING_MAX } from '../song/schema';
 import { AddSection } from './Bars';
 import { keepFocus, SPACING_STEP, useEditor, useSpacing } from './hooks';
 import type { Strings } from './strings';
@@ -19,9 +19,9 @@ interface Props {
 
 /** Everything about the song, the page and the selected line, always with names. */
 export function Panel({ editor, t, busy, onPdf, onExport, onToast, view }: Props) {
-  const { settings, songKey } = useEditor(editor);
+  const { settings, songKey, playedKey } = useEditor(editor);
   const pages = useSyncExternalStore(editor.subscribe, editor.countPages);
-  const { transpose, fontSize } = settings;
+  const { transpose, capo, fontSize } = settings;
 
   const lineTools = <SelectedLine editor={editor} t={t} withSections={!!view} onToast={onToast} />;
 
@@ -45,6 +45,15 @@ export function Panel({ editor, t, busy, onPdf, onExport, onToast, view }: Props
             <button className="icon" title={t.up} aria-label={t.up} onClick={() => editor.set({ transpose: (transpose + 1) % 12 })}><Plus /></button>
           </div>
         </div>
+        <div className="field" role="group" aria-label={t.capo}>
+          <span>{t.capo}</span>
+          <div className="stepper">
+            <button className="icon" title={t.capoDown} aria-label={t.capoDown} disabled={!capo} onClick={() => editor.set({ capo: capo - 1 })}><Minus /></button>
+            <span className="value">{capo || t.noCapo}</span>
+            <button className="icon" title={t.capoUp} aria-label={t.capoUp} disabled={capo >= CAPO_MAX} onClick={() => editor.set({ capo: capo + 1 })}><Plus /></button>
+          </div>
+        </div>
+        {capo > 0 && playedKey && <p className="note">{t.played(playedKey)}</p>}
         <div className="field" role="group" aria-label={t.direction}>
           <span>{t.direction}</span>
           <div className="segmented">
