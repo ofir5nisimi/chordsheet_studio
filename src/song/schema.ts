@@ -11,6 +11,8 @@ export interface SongSettings {
   transpose: number;
 }
 
+/** Widest space that can be added between the letters of a line, in ems. */
+export const SPACING_MAX = 1;
 export const FONT_MIN = 9;
 export const FONT_MAX = 24;
 export const DEFAULTS: SongSettings = { dir: 'rtl', columns: 2, fontSize: 14, separators: true, transpose: 0 };
@@ -58,14 +60,16 @@ export const schema = new Schema({
       attrs: {
         kind: { default: 'lyric', validate: oneOf('lyric', 'section') },
         columnBreak: { default: false, validate: 'boolean' },
+        /** Extra space after every letter, in ems, to make room for many chords. */
+        spacing: { default: 0, validate: within(0, SPACING_MAX) },
       },
       parseDOM: [
         {
           tag: 'p[data-cs]',
-          getAttrs: (el) => ({ kind: el.dataset.kind === 'section' ? 'section' : 'lyric', columnBreak: el.dataset.break === 'true' }),
+          getAttrs: (el) => ({ kind: el.dataset.kind === 'section' ? 'section' : 'lyric', columnBreak: el.dataset.break === 'true', spacing: Math.min(SPACING_MAX, Math.max(0, Number(el.dataset.spacing) || 0)) }),
         },
       ],
-      toDOM: (n) => ['p', { 'data-cs': '', 'data-kind': n.attrs.kind, 'data-break': String(n.attrs.columnBreak) }, 0],
+      toDOM: (n) => ['p', { 'data-cs': '', 'data-kind': n.attrs.kind, 'data-break': String(n.attrs.columnBreak), 'data-spacing': String(n.attrs.spacing) }, 0],
     },
     text: {},
   },

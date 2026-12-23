@@ -5,8 +5,8 @@ import { expect, letters, line, openSong, pdfItems, test, type PdfItem } from '.
 const VERSE = 'אוויר הרים צלול כיין וריח אורנים';
 const PAGE_H = (297 * 96) / 25.4;
 const MARGIN = (14 * 96) / 25.4;
-const songLines = (n: number, chords = true) =>
-  Array.from({ length: n }, (_, i) => (i % 9 === 0 ? { text: `בית ${i / 9 + 1}`, kind: 'section' as const } : { text: `${VERSE} ${i}`, chords: chords ? [{ at: 2, symbol: 'Am' }, { at: 17, symbol: 'F♯m7' }] : [] }));
+const songLines = (n: number, chords = true, spaced = false) =>
+  Array.from({ length: n }, (_, i) => (spaced && i === 4 ? { text: 'מי רופא לשבורי לב', spacing: 0.3, chords: [{ at: 0, symbol: 'Am' }, { at: 9, symbol: 'G' }] } : i % 9 === 0 ? { text: `בית ${i / 9 + 1}`, kind: 'section' as const } : { text: `${VERSE} ${i}`, chords: chords ? [{ at: 2, symbol: 'Am' }, { at: 17, symbol: 'F♯m7' }] : [] }));
 
 interface Row { page: number; column: number; left: number; right: number; y: number }
 
@@ -23,7 +23,7 @@ const screenRows = (page: Page) =>
       const top = rects[0].top - sheet.top;
       const at = Math.floor((top + 14) / (pageH + 28));
       const left = Math.min(...rects.map((r) => r.left)) - sheet.left;
-      const right = Math.max(...rects.map((r) => r.right)) - sheet.left;
+      const right = Math.max(...rects.map((r) => r.right)) - sheet.left - (parseFloat(getComputedStyle(el).letterSpacing) || 0);
       rows.push({ page: at, column: (left + right) / 2 > sheet.width / 2 ? 0 : 1, left, right, y: top - at * (pageH + 28) });
     }
     return rows;
@@ -48,9 +48,9 @@ async function savedPdf(app: Page) {
   return readFileSync(await (await download).path());
 }
 
-for (const [name, n, settings] of [['one page', 24, {}], ['several pages', 95, {}], ['small font', 60, { fontSize: 9.5 }]] as const) {
+for (const [name, n, settings] of [['one page', 24, {}], ['several pages', 95, {}], ['a line with spaced letters', 20, {}], ['small font', 60, { fontSize: 9.5 }]] as const) {
   test(`screen, print and PDF are the same: ${name}`, async ({ app }) => {
-    await openSong(app, { title: 'ירושלים', artist: 'נעמי', lines: songLines(n), settings });
+    await openSong(app, { title: 'ירושלים', artist: 'נעמי', lines: songLines(n, true, name.includes('spaced')), settings });
     const screen = merge(await screenRows(app));
     const pageCount = await app.locator('.page').count();
     const [saved, printed] = [await pdfItems(await savedPdf(app)), await pdfItems(await app.pdf({ preferCSSPageSize: true }))];

@@ -47,7 +47,7 @@ const enter: Command = (state, dispatch) => {
     tr.insert(at, lineType.create({ columnBreak: parent.attrs.columnBreak }));
   } else {
     tr.deleteSelection();
-    tr.split(tr.mapping.map($from.pos), 1, [{ type: lineType }]);
+    tr.split(tr.mapping.map($from.pos), 1, [{ type: lineType, attrs: { spacing: parent.attrs.spacing } }]);
   }
   dispatch(tr.scrollIntoView());
   return true;
@@ -58,7 +58,7 @@ const newColumn: Command = (state, dispatch) => {
   if (!empty || $from.parent.type !== lineType) return false;
   if (!dispatch) return true;
   const tr = state.tr;
-  if ($from.parentOffset > 0) tr.split($from.pos, 1, [{ type: lineType, attrs: { columnBreak: true } }]);
+  if ($from.parentOffset > 0) tr.split($from.pos, 1, [{ type: lineType, attrs: { columnBreak: true, spacing: $from.parent.attrs.spacing } }]);
   else tr.setNodeAttribute($from.before(), 'columnBreak', true);
   dispatch(tr.scrollIntoView());
   return true;

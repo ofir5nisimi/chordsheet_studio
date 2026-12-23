@@ -21,7 +21,7 @@ export function enablePrinting(getSheet: () => { sheet: HTMLElement; scale: numb
         const el = document.createElement('span');
         el.textContent = r.text;
         el.dir = r.dir;
-        el.style.cssText = `left:${r.left}px;top:${r.top}px;line-height:${r.height}px;font-size:${r.size}px;font-weight:${r.bold ? 700 : 400};color:${r.color}`;
+        el.style.cssText = `left:${r.left}px;top:${r.top}px;line-height:${r.height}px;font-size:${r.size}px;font-weight:${r.bold ? 700 : 400};color:${r.color};letter-spacing:${r.spacing}px`;
         paper.append(el);
       }
       copy.append(paper);

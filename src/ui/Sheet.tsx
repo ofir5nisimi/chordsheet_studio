@@ -40,7 +40,7 @@ export function Sheet({ initialDoc, scale, t, onReady, onToast }: Props) {
       {editor && <Pages editor={editor} t={t} />}
       <div ref={host} className="text" />
       {editor && <Chords editor={editor} scale={scale} t={t} />}
-      {editor && <LineTools editor={editor} t={t} onToast={onToast} />}
+      {editor && <LineTools editor={editor} scale={scale} t={t} onToast={onToast} />}
       {editor && <Sections editor={editor} scale={scale} t={t} onToast={onToast} />}
     </div>
   );

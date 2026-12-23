@@ -16,6 +16,8 @@ export interface TextRun {
   bold: boolean;
   color: string;
   dir: 'rtl' | 'ltr';
+  /** Extra space after every letter. */
+  spacing: number;
 }
 
 export interface Rule {
@@ -81,6 +83,7 @@ export function snapshotPages(sheet: HTMLElement, scale: number): PageSnapshot[]
         bold,
         color: style.color,
         dir: style.direction as 'rtl' | 'ltr',
+        spacing: parseFloat(style.letterSpacing) || 0,
       });
       row = [];
     };

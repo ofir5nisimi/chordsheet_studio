@@ -12,6 +12,7 @@ interface TestLine {
   text: string;
   kind?: 'lyric' | 'section';
   columnBreak?: boolean;
+  spacing?: number;
   chords?: { at: number; symbol: string; dx?: number }[];
 }
 export interface TestSong {
@@ -44,7 +45,7 @@ export function songFile({ title = '', artist = '', lines, settings }: TestSong)
             from = c.at + 1;
           }
           if (from < line.text.length) content.push(text(line.text.slice(from)));
-          return { type: 'line', attrs: { kind: (line as TestLine).kind ?? 'lyric', columnBreak: (line as TestLine).columnBreak ?? false }, ...(content.length && { content }) };
+          return { type: 'line', attrs: { kind: (line as TestLine).kind ?? 'lyric', columnBreak: (line as TestLine).columnBreak ?? false, spacing: (line as TestLine).spacing ?? 0 }, ...(content.length && { content }) };
         }),
       ],
     },

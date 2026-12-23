@@ -3,7 +3,7 @@ import type { Node } from 'prosemirror-model';
 import { EditorState, Plugin, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import { EditorView, type NodeView } from 'prosemirror-view';
 import { guessKey, keyName, normalizeChord, songUsesFlats, transposeChord } from '../music/chord';
-import { chordType, FONT_MIN, lineType, newId, schema, settingsOf, type LineKind, type SongSettings } from '../song/schema';
+import { chordType, FONT_MIN, lineType, newId, schema, SPACING_MAX, settingsOf, type LineKind, type SongSettings } from '../song/schema';
 import { columnLeft, columnWidth, flow, MARGIN, PAGE_H, PAGE_W } from './flow';
 import { clusters, isRtlText, type Cluster } from './measure';
 import { CHORD_EDIT, CHORDS_HELD, chordsIn, songPlugins, type ChordAt } from './plugins';
@@ -118,6 +118,7 @@ class BlockView implements NodeView {
     if (this.node.type === lineType) {
       this.dom.dataset.kind = this.node.attrs.kind;
       this.dom.dataset.break = String(this.node.attrs.columnBreak);
+      this.dom.style.letterSpacing = this.node.attrs.spacing ? `${this.node.attrs.spacing}em` : '';
     }
     this.dom.dataset.empty = String(!this.node.content.size);
   }
@@ -330,7 +331,8 @@ export class SheetEditor {
     });
     boxes.forEach((box, i) => {
       const { style } = blocks[i].dom;
-      style.left = `${box.x}px`;
+      // The space beside the first letter of a right-to-left line goes outside the column, so lines stay aligned.
+      style.left = `${box.x + (dir === 'rtl' && box.isLine ? blocks[i].node.attrs.spacing * fontSize : 0)}px`;
       // Text is centred in its row by the browser. With chords it belongs at the bottom of the row.
       style.top = `${box.y + (box.hasChords && box.hasWords ? chordSpace(fontSize) / 2 : 0)}px`;
     });
@@ -349,7 +351,7 @@ export class SheetEditor {
         chords.push({
           id: chord.id,
           symbol: transposeChord(chord.symbol, transpose, flats),
-          x: (rect.left + rect.width / 2 - origin.left) / this.scale + chord.dx * fontSize,
+          x: (rect.left + rect.width / 2 - origin.left) / this.scale - (b.node.attrs.spacing * fontSize) / 2 + chord.dx * fontSize,
           y: boxes[i].y + row * b.rowHeight + (b.hasWords ? 0 : fontSize * CHORDS_ONLY_DROP),
         });
       });
@@ -541,6 +543,8 @@ export class SheetEditor {
     const rtl = dir === 'rtl';
     const start = box.pos + 1;
     const space = this.spaceWidth();
+    const gap = tr.doc.nodeAt(box.pos)!.attrs.spacing * fontSize;
+    const step = space + gap;
     const rows = new Map<number, { from: number; to: number; left: number; right: number; center: number }[]>();
     for (const { id, symbol, row, x } of chords) {
       if (!rows.has(row)) rows.set(row, this.rowClusters(box, row).filter((c) => c.to <= length));
@@ -548,17 +552,17 @@ export class SheetEditor {
       const free = letters.filter((c) => !tr.doc.rangeHasMark(start + c.from, start + c.to, chordType));
       const edge = letters.length
         ? rtl ? Math.min(...letters.map((c) => c.left)) : Math.max(...letters.map((c) => c.right))
-        : rtl ? box.x + box.width : box.x;
+        : rtl ? box.x + box.width + gap : box.x - gap;
       const beyond = rtl ? edge - x : x - edge;
-      const room = Math.floor((rtl ? edge - box.x : box.x + box.width - edge) / space);
+      const room = Math.floor((rtl ? edge - box.x : box.x + box.width - edge) / step);
       let anchor;
       if (row === box.rows - 1 && (!free.length || (beyond > space / 2 && room > 0))) {
-        const count = Math.max(1, Math.min(room, Math.ceil(beyond / space)));
+        const count = Math.max(1, Math.min(room, Math.ceil(beyond / step)));
         const size = tr.doc.nodeAt(box.pos)!.content.size;
         tr.insert(start + size, schema.text(' '.repeat(count)));
         for (let i = 0; i < count; i++) {
-          const near = edge + (rtl ? -1 : 1) * i * space;
-          const far = edge + (rtl ? -1 : 1) * (i + 1) * space;
+          const near = edge + (rtl ? -1 : 1) * (i * step + gap);
+          const far = near + (rtl ? -1 : 1) * space;
           letters.push({ from: size + i, to: size + i + 1, left: Math.min(near, far), right: Math.max(near, far), center: (near + far) / 2 });
         }
         anchor = letters[letters.length - 1];
@@ -854,7 +858,7 @@ export class SheetEditor {
         const chord = chordType.isInSet(part.marks);
         parts.push(chord ? part.mark([chordType.create({ ...chord.attrs, id: newId() })]) : part);
       });
-      return lineType.create({ kind: line.attrs.kind }, parts);
+      return lineType.create({ kind: line.attrs.kind, spacing: line.attrs.spacing }, parts);
     });
     const spacing = Math.max(target.gap, target.isLast ? 0 : gap);
     const below = Array.from({ length: target.isLast ? 0 : spacing }, empty);
@@ -904,6 +908,17 @@ export class SheetEditor {
     const tr = closeHistory(this.view.state.tr);
     for (const [name, value] of Object.entries(changes)) tr.setDocAttribute(name, value);
     this.view.dispatch(tr);
+  }
+
+  /**
+   * Sets the space between the letters of a line. Chords stay on their letters.
+   * `joinWith` makes several small steps one undo.
+   */
+  setSpacing(line: number, spacing: number, joinWith?: Transaction): Transaction {
+    const value = Math.round(Math.min(SPACING_MAX, Math.max(0, spacing)) * 100) / 100;
+    const tr = this.view.state.tr.setNodeAttribute(line, 'spacing', value);
+    this.dispatchChords(tr, joinWith);
+    return tr;
   }
 
   toggleSection() {

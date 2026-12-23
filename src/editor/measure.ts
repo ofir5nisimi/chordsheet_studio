@@ -7,6 +7,7 @@ export interface Cluster {
   /** Offsets into the element's text. */
   from: number;
   to: number;
+  /** The letter itself, without the space that letter spacing adds beside it. */
   rect: DOMRect;
 }
 
@@ -19,6 +20,9 @@ export function clusters(el: Element): Cluster[] {
     nodes.push({ node, start: text.length });
     text += node.data;
   }
+  // The browser adds letter spacing on the right of every letter, in both directions.
+  const spacing = el instanceof HTMLElement ? parseFloat(getComputedStyle(el).letterSpacing) || 0 : 0;
+  const gap = spacing && spacing * (el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
   const range = document.createRange();
   const result: Cluster[] = [];
   let first = 0;
@@ -30,7 +34,8 @@ export function clusters(el: Element): Cluster[] {
     range.setStart(nodes[first].node, index - nodes[first].start);
     range.setEnd(nodes[last].node, end - nodes[last].start);
     const rects = range.getClientRects();
-    result.push({ text: segment, from: index, to: end, rect: rects[rects.length - 1] ?? range.getBoundingClientRect() });
+    const { left, top, width, height } = rects[rects.length - 1] ?? range.getBoundingClientRect();
+    result.push({ text: segment, from: index, to: end, rect: new DOMRect(left, top, Math.max(0, width - gap), height) });
   }
   return result;
 }
