@@ -10,6 +10,7 @@ A web app for writing song sheets with chords, in Hebrew and English. What you s
 - **Real pages.** The song is one continuous text. When a column is full it goes on in the next column, and then on a new A4 page. *Fit to one page* shrinks the font just enough.
 - **One layout for everything.** Screen, print and PDF use the same measured positions and the same bundled fonts. The PDF has real text, not a picture.
 - **Nothing to save.** Every change is stored in the browser. Songs can also be saved to and opened from a file, including files from the previous version.
+- **Repeating verses.** Duplicate or copy a whole section with its chords from the ⋯ next to its name, then type or paste the new words. The chords stay where they are while the words change.
 - Transpose, section names, copying chords between verses, 1 to 3 columns, right-to-left and left-to-right songs, full undo.
 
 ## Keys
@@ -18,6 +19,7 @@ A web app for writing song sheets with chords, in Hebrew and English. What you s
 | --- | --- |
 | Ctrl+K | Chord at the cursor |
 | Ctrl+Enter | Move to the next column |
+| Tab / Shift+Tab | Select the words of the next / previous line |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+O | My songs |
 | Ctrl+P | Print |

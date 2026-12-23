@@ -3,6 +3,7 @@ import type { Node } from 'prosemirror-model';
 import { COLUMN_GAP, columnLeft, MARGIN, PAGE_H, PAGE_W } from '../editor/flow';
 import { pageTop, SheetEditor, type Spot } from '../editor/SheetEditor';
 import { ChordPicker } from './ChordPicker';
+import { Sections } from './Sections';
 import type { Strings } from './strings';
 
 interface Props {
@@ -10,10 +11,11 @@ interface Props {
   scale: number;
   t: Strings;
   onReady: (editor: SheetEditor | null, sheet: HTMLElement | null) => void;
+  onToast: (text: string) => void;
 }
 
 /** The paper: pages, the editable text and the chords above it. */
-export function Sheet({ initialDoc, scale, t, onReady }: Props) {
+export function Sheet({ initialDoc, scale, t, onReady, onToast }: Props) {
   const sheet = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<SheetEditor | null>(null);
@@ -37,6 +39,7 @@ export function Sheet({ initialDoc, scale, t, onReady }: Props) {
       {editor && <Pages editor={editor} t={t} />}
       <div ref={host} className="text" />
       {editor && <Chords editor={editor} scale={scale} t={t} />}
+      {editor && <Sections editor={editor} scale={scale} t={t} onToast={onToast} />}
     </div>
   );
 }
@@ -90,14 +93,14 @@ function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: S
     const paper = root.current!.parentElement!;
     const onMove = (e: PointerEvent) => {
       const target = e.target as Element;
-      if (e.pointerType === 'touch' || e.buttons || target.closest('.chord-label, .picker')) return setGhost(null);
+      if (e.pointerType === 'touch' || e.buttons || target.closest('.chord-label, .picker, .section-tools')) return setGhost(null);
       const spot = editor.spotAt(e.clientX, e.clientY);
       setGhost(spot && (mode === 'chords' || spot.inBand) ? spot : null);
     };
     const onLeave = () => setGhost(null);
     const onDown = (e: MouseEvent) => {
       const target = e.target as Element;
-      if (target.closest('.chord-label, .picker') || e.button !== 0) return;
+      if (target.closest('.chord-label, .picker, .section-tools') || e.button !== 0) return;
       setGhost(null);
       const spot = editor.spotAt(e.clientX, e.clientY);
       const wasOpen = editor.getSnapshot().picker !== null;

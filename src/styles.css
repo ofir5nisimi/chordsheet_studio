@@ -87,6 +87,13 @@ button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accen
 .picker-list button[aria-selected='true'] { background: var(--accent-soft); border-color: var(--accent); }
 .picker-delete { justify-content: center; color: var(--bad); }
 
+.section-tools { position: absolute; inset: 0; pointer-events: none; }
+.section-more { position: absolute; width: 26px; height: 18px; min-height: 0; padding: 0; justify-content: center; border: 0; border-radius: 5px; background: none; color: var(--soft); font-size: 16px; line-height: 1; pointer-events: auto; }
+.section-more:hover, .section-more:focus-visible { color: var(--accent); }
+.menu { position: absolute; display: grid; min-width: 170px; padding: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgb(29 34 48 / 0.2); pointer-events: auto; }
+.menu button { border: 0; background: none; }
+.menu .danger { color: var(--bad); }
+
 .zoom { position: fixed; inset-block-end: 14px; inset-inline-start: 14px; display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .zoom button { border: 0; background: none; }
 

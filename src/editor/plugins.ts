@@ -8,6 +8,8 @@ import { artistType, chordType, lineType, makeLine, newId, schema, sectionName, 
 
 /** Set on transactions that place or remove chords on purpose. */
 export const CHORD_EDIT = 'chordEdit';
+/** Lists the chords whose letters were just replaced. */
+export const CHORDS_HELD = 'chordsHeld';
 
 export interface ChordAt {
   id: string;
@@ -69,8 +71,11 @@ const backspace: Command = (state, dispatch) => {
   else if (line.attrs.kind === 'section' && line.content.size) tr.setNodeAttribute(at, 'kind', 'lyric');
   else {
     const before = state.doc.resolve(at).nodeBefore!;
-    if (before.type !== lineType) return true;
-    if (!before.content.size) tr.delete(at - before.nodeSize, at);
+    const onlyChords = line.content.size > 0 && !line.textContent.trim();
+    if (before.type === lineType && !before.content.size) tr.delete(at - before.nodeSize, at);
+    // Words already gone: the next press removes the chords, and the one after that the line.
+    else if (onlyChords) tr.delete(at + 1, at + 1 + line.content.size).setMeta(CHORD_EDIT, true);
+    else if (before.type !== lineType) return true;
     else tr.join(at);
   }
   dispatch?.(tr.scrollIntoView());
@@ -87,45 +92,46 @@ const forwardDelete: Command = (state, dispatch) => {
   return true;
 };
 
-/** Typing over or fixing a word should not lose the chord above it, so move it to the nearest letter. */
-function keepChords(trs: readonly Transaction[], before: EditorState, after: EditorState, tr: Transaction) {
+/**
+ * New words under old chords: when letters are replaced inside their line, the chords above them stay in the song.
+ * Here each one only gets some letter to hold on to. The editor then puts it back at the exact place it had.
+ */
+function keepChords(trs: readonly Transaction[], before: EditorState, tr: Transaction) {
   if (trs.some((t) => t.getMeta(CHORD_EDIT) || t.getMeta('uiEvent') === 'cut' || t.getMeta('uiEvent') === 'drop')) return;
-  const present = new Set(chordsIn(after.doc).map((c) => c.id));
+  // Lines that were removed or joined take their chords with them.
+  if (before.doc.childCount !== tr.doc.childCount) return;
+  const present = new Set(chordsIn(tr.doc).map((c) => c.id));
+  const held: string[] = [];
+  const { anchor, head } = tr.selection;
   for (const chord of chordsIn(before.doc)) {
     if (present.has(chord.id)) continue;
     const $old = before.doc.resolve(chord.from);
-    const start = $old.start();
-    const deleted = (pos: number) => {
-      let p = pos;
-      for (const t of trs) {
-        const r = t.mapping.mapResult(p, 1);
-        if (r.deletedAfter) return true;
-        p = r.pos;
-      }
-      return false;
-    };
-    const text = $old.parent.textContent;
-    const gone = [...text].length ? Array.from(text, (_, i) => i).filter((i) => deleted(start + i)) : [];
-    if (gone.length === text.length || /\S\s+\S/.test(gone.map((i) => text[i]).join(''))) continue;
-    const mapped = trs.reduce((p, t) => t.mapping.map(p, 1), chord.from);
-    const $new = tr.doc.resolve(Math.min(mapped, tr.doc.content.size));
-    if ($new.parent.type !== lineType || !$new.parent.content.size) continue;
-    const taken = new Set(chordsIn(tr.doc, $new.start(), $new.end()).map((c) => c.from - $new.start()));
+    const start = tr.doc.resolve(0).posAtIndex($old.index(0)) + 1;
+    const line = tr.doc.child($old.index(0));
+    if (line.type !== lineType || line.attrs.kind === 'section') continue;
+    const taken = new Set(chordsIn(line).map((c) => c.from));
     let best = -1;
-    for (let i = 0; i < $new.parent.content.size; i++) {
-      if (taken.has(i)) continue;
-      if (best < 0 || Math.abs(i - $new.parentOffset) < Math.abs(best - $new.parentOffset)) best = i;
+    for (let i = 0; i < line.content.size; i++) {
+      if (!taken.has(i) && (best < 0 || Math.abs(i - $old.parentOffset) < Math.abs(best - $old.parentOffset))) best = i;
     }
-    if (best < 0) continue;
-    tr.addMark($new.start() + best, $new.start() + best + 1, chordType.create({ id: chord.id, symbol: chord.symbol, dx: chord.dx }));
+    if (best < 0) {
+      best = line.content.size;
+      tr.insert(start + best, schema.text(' '));
+    }
+    tr.addMark(start + best, start + best + 1, chordType.create({ id: chord.id, symbol: chord.symbol, dx: chord.dx }));
+    held.push(chord.id);
   }
+  if (!held.length) return;
+  // Padding goes after the cursor, not before it.
+  const inLine = (pos: number) => Math.min(pos, tr.doc.content.size);
+  tr.setSelection(TextSelection.create(tr.doc, inLine(anchor), inLine(head))).setMeta(CHORDS_HELD, held);
 }
 
 const chordKeeper = new Plugin({
   appendTransaction(trs, before, after) {
     if (!trs.some((t) => t.docChanged) || trs.some((t) => t.getMeta('history$'))) return null;
     const tr = after.tr;
-    keepChords(trs, before, after, tr);
+    keepChords(trs, before, tr);
     const seen = new Set<string>();
     for (const c of chordsIn(tr.doc)) {
       if (seen.has(c.id)) tr.addMark(c.from, c.to, chordType.create({ id: newId(), symbol: c.symbol, dx: c.dx }));
@@ -167,6 +173,17 @@ function pasteText(view: EditorView, text: string): boolean {
   view.dispatch(tr.scrollIntoView().setMeta('paste', true));
   return true;
 }
+
+/** Tab goes to the next line and selects its words, ready to be replaced. */
+const selectLine = (step: 1 | -1): Command => (state, dispatch) => {
+  const { doc, selection } = state;
+  let index = selection.$head.index(0) + step;
+  while (index >= 0 && index < doc.childCount && (!doc.child(index).textContent.trim() || doc.child(index).attrs.kind === 'section')) index += step;
+  if (index < 0 || index >= doc.childCount) return false;
+  const start = doc.resolve(0).posAtIndex(index) + 1;
+  dispatch?.(state.tr.setSelection(TextSelection.create(doc, start, start + doc.child(index).content.size)).scrollIntoView());
+  return true;
+};
 
 /** Plain text for other programs: chords on their own row above the words. */
 function sliceToText(slice: Slice): string {
@@ -218,6 +235,8 @@ export const songPlugins = (extraKeys: Record<string, Command>) => [
     Enter: enter,
     'Shift-Enter': enter,
     'Mod-Enter': newColumn,
+    Tab: selectLine(1),
+    'Shift-Tab': selectLine(-1),
     Backspace: chainCommands(backspace, baseKeymap.Backspace),
     'Shift-Backspace': chainCommands(backspace, baseKeymap.Backspace),
     Delete: chainCommands(forwardDelete, baseKeymap.Delete),

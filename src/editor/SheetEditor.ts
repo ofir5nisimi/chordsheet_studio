@@ -6,7 +6,7 @@ import { guessKey, keyName, normalizeChord, songUsesFlats, transposeChord } from
 import { chordType, FONT_MIN, lineType, newId, schema, settingsOf, type LineKind, type SongSettings } from '../song/schema';
 import { columnLeft, columnWidth, flow, MARGIN, PAGE_H, PAGE_W } from './flow';
 import { clusters, isRtlText, type Cluster } from './measure';
-import { CHORD_EDIT, chordsIn, songPlugins, type ChordAt } from './plugins';
+import { CHORD_EDIT, CHORDS_HELD, chordsIn, songPlugins, type ChordAt } from './plugins';
 
 /** Space between pages on screen only. */
 export const PAGE_GAP = 28;
@@ -67,6 +67,11 @@ export interface Picker {
   initial: string;
 }
 
+interface Place {
+  row: number;
+  distance: number;
+}
+
 export type Mode = 'text' | 'chords';
 
 export interface EditorSnapshot {
@@ -82,6 +87,7 @@ export interface EditorSnapshot {
   songKey: string | null;
   usedChords: string[];
   canPasteChords: boolean;
+  canPasteSection: boolean;
 }
 
 /** Placement styles are ours, so the editor must not treat them as edits. */
@@ -124,6 +130,12 @@ export class SheetEditor {
   private picker: Picker | null = null;
   private goalX: number | null = null;
   private copied: { symbol: string; distance: number }[][] = [];
+  private copiedSection: { name: string | null; lines: Node[]; gap: number } | null = null;
+  /** Chords whose words are being replaced, by distance from the start of the line, in ems. */
+  private readonly held = new Map<string, Place>();
+  /** The same for all chords of the line being edited, from before its first change. */
+  private lineStart: Map<string, Place> | null = null;
+  private settling = false;
   private placeholders = { title: '', artist: '', line: '' };
 
   /** `sheet` is the page surface. `host` is the element inside it that will hold the text. */
@@ -134,6 +146,7 @@ export class SheetEditor {
       { mount: host },
       {
         state: this.createState(doc),
+        dispatchTransaction: (tr) => this.dispatch(tr),
         nodeViews: { title: block('h1'), artist: block('h2'), line: block('p') },
         attributes: { spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off', role: 'textbox', 'aria-multiline': 'true' },
       },
@@ -160,6 +173,7 @@ export class SheetEditor {
             handleDOMEvents: {
               focus: () => (this.selectChord(null), false),
               mousedown: () => ((this.goalX = null), false),
+              compositionend: () => (setTimeout(() => this.view.isDestroyed || this.settleHeld(this.view.state.tr), 60), false),
               keydown: (_, e) => {
                 if (!/^Arrow(Up|Down)$|^Shift$/.test(e.key)) this.goalX = null;
                 return false;
@@ -194,6 +208,8 @@ export class SheetEditor {
   load(doc: Node) {
     this.picker = null;
     this.selectedChord = null;
+    this.held.clear();
+    this.lineStart = null;
     this.view.updateState(this.createState(doc));
     this.refresh();
   }
@@ -242,6 +258,7 @@ export class SheetEditor {
       songKey: key && keyName(key),
       usedChords: [...new Set(shown)],
       canPasteChords: this.copied.length > 0,
+      canPasteSection: this.copiedSection !== null,
     };
     this.listeners.forEach((l) => l());
   }
@@ -489,43 +506,134 @@ export class SheetEditor {
   }
 
   /**
-   * Ties a chord to the letter under x and keeps the remaining distance, so it is drawn exactly at x.
+   * Ties each chord to the letter under its x and keeps the remaining distance, so it is drawn exactly at x.
    * Past the end of the text, spaces are added to give it something to hold on to.
+   * `length` is how much of the line's text is still there in `tr`.
    */
-  private placeChord(spot: Spot, chord: { id: string; symbol: string }, joinWith?: Transaction): Transaction {
+  private anchorChords(tr: Transaction, box: Box, chords: { id: string; symbol: string; row: number; x: number }[], length = Infinity) {
     const { fontSize, dir } = this.settings;
-    const box = this.boxOf(spot.pos);
+    const rtl = dir === 'rtl';
+    const start = box.pos + 1;
+    const space = this.spaceWidth();
+    const rows = new Map<number, { from: number; to: number; left: number; right: number; center: number }[]>();
+    for (const { id, symbol, row, x } of chords) {
+      if (!rows.has(row)) rows.set(row, this.rowClusters(box, row).filter((c) => c.to <= length));
+      const letters = rows.get(row)!;
+      const free = letters.filter((c) => !tr.doc.rangeHasMark(start + c.from, start + c.to, chordType));
+      const edge = letters.length
+        ? rtl ? Math.min(...letters.map((c) => c.left)) : Math.max(...letters.map((c) => c.right))
+        : rtl ? box.x + box.width : box.x;
+      const beyond = rtl ? edge - x : x - edge;
+      const room = Math.floor((rtl ? edge - box.x : box.x + box.width - edge) / space);
+      let anchor;
+      if (row === box.rows - 1 && (!free.length || (beyond > space / 2 && room > 0))) {
+        const count = Math.max(1, Math.min(room, Math.ceil(beyond / space)));
+        const size = tr.doc.nodeAt(box.pos)!.content.size;
+        tr.insert(start + size, schema.text(' '.repeat(count)));
+        for (let i = 0; i < count; i++) {
+          const near = edge + (rtl ? -1 : 1) * i * space;
+          const far = edge + (rtl ? -1 : 1) * (i + 1) * space;
+          letters.push({ from: size + i, to: size + i + 1, left: Math.min(near, far), right: Math.max(near, far), center: (near + far) / 2 });
+        }
+        anchor = letters[letters.length - 1];
+      } else anchor = (free.length ? free : letters).reduce((a, b) => (Math.abs(b.center - x) < Math.abs(a.center - x) ? b : a));
+      const dx = Math.round(((x - anchor.center) / fontSize) * 1000) / 1000;
+      tr.addMark(start + anchor.from, start + anchor.to, chordType.create({ id, symbol, dx }));
+    }
+  }
+
+  private placeChord(spot: Spot, chord: { id: string; symbol: string }, joinWith?: Transaction): Transaction {
     const tr = this.view.state.tr;
     const old = this.findChord(chord.id);
     if (old) tr.removeMark(old.from, old.to, chordType);
-
-    const start = box.pos + 1;
-    const letters = this.rowClusters(box, spot.row);
-    const free = letters.filter((c) => !tr.doc.rangeHasMark(start + c.from, start + c.to, chordType));
-    const rtl = dir === 'rtl';
-    const edge = letters.length
-      ? rtl ? Math.min(...letters.map((c) => c.left)) : Math.max(...letters.map((c) => c.right))
-      : rtl ? box.x + box.width : box.x;
-    const beyond = rtl ? edge - spot.x : spot.x - edge;
-    const space = this.spaceWidth();
-    const room = Math.floor((rtl ? edge - box.x : box.x + box.width - edge) / space);
-    let anchor: { from: number; to: number; center: number };
-
-    if (spot.row === box.rows - 1 && (!free.length || (beyond > space / 2 && room > 0))) {
-      const count = Math.max(1, Math.min(room, Math.ceil(beyond / space)));
-      const end = start + tr.doc.nodeAt(box.pos)!.content.size;
-      tr.insert(end, schema.text(' '.repeat(count)));
-      anchor = { from: end + count - 1, to: end + count, center: edge + (rtl ? -1 : 1) * (count - 0.5) * space };
-    } else {
-      const pool = free.length ? free : letters;
-      const near = pool.reduce((a, b) => (Math.abs(b.center - spot.x) < Math.abs(a.center - spot.x) ? b : a));
-      anchor = { from: start + near.from, to: start + near.to, center: near.center };
-    }
-    const dx = Math.round(((spot.x - anchor.center) / fontSize) * 1000) / 1000;
-    tr.addMark(anchor.from, anchor.to, chordType.create({ ...chord, dx }));
+    this.anchorChords(tr, this.boxOf(spot.pos), [{ ...chord, row: spot.row, x: spot.x }]);
     if (old) this.trimPadding(tr, tr.mapping.map(old.from, -1));
     this.dispatchChords(tr, joinWith);
     return tr;
+  }
+
+  // ---- New words under the same chords -----------------------------------------------------
+
+  private dispatch(tr: Transaction) {
+    const before = this.snapshot;
+    const lineBefore = this.view.state.selection.$head.index(0);
+    if (tr.docChanged && !this.settling) this.lineStart ??= this.placesIn(before, lineBefore);
+    const { state, transactions } = this.view.state.applyTransaction(tr);
+    if (!this.settling) {
+      const onPurpose = transactions.some((t) => t.getMeta(CHORD_EDIT) || t.getMeta('history$'));
+      if (onPurpose) this.held.clear();
+      if (onPurpose || state.selection.$head.index(0) !== lineBefore) this.lineStart = null;
+    }
+    const ids = transactions.flatMap((t) => (t.getMeta(CHORDS_HELD) as string[] | undefined) ?? []);
+    for (const id of ids) {
+      const chord = this.findChord(id);
+      if (!chord || this.held.has(id)) continue;
+      const place = this.placesIn(before, this.doc.resolve(chord.from).index(0)).get(id);
+      if (place) this.held.set(id, place);
+    }
+    this.view.updateState(state);
+    this.settleHeld(tr);
+  }
+
+  /** Where the chords of a line are, by distance from its start in ems. */
+  private placesIn({ doc, layout, settings }: EditorSnapshot, index: number) {
+    const places = new Map<string, Place>();
+    const box = layout.boxes[index];
+    for (const { id } of chordsIn(doc.child(index))) {
+      const at = layout.chords.find((c) => c.id === id);
+      if (at) places.set(id, { row: this.rowAt(box, at.y + 1), distance: Math.abs(at.x - this.startEdge(box)) / settings.fontSize });
+    }
+    return places;
+  }
+
+  /**
+   * While the words of a line are being replaced, its chords stay where they were on the paper.
+   * Each settles on the letter that ends up under it, and from then on follows that letter.
+   */
+  private settleHeld(cause: Transaction) {
+    if (this.settling || !this.held.size || this.view.composing) return;
+    const { state } = this.view;
+    const { anchor, head, $head } = state.selection;
+    const { fontSize, dir } = this.settings;
+    // A line that was emptied gets all its chords back where they were, however the words were erased.
+    const line = $head.parent;
+    if (this.lineStart && line.type === lineType && !line.textContent.trim()) {
+      for (const { id } of chordsIn(line)) this.held.set(id, this.lineStart.get(id) ?? this.held.get(id)!);
+    }
+    const lines = new Map<number, ChordAt[]>();
+    for (const chord of chordsIn(state.doc)) {
+      if (!this.held.has(chord.id)) continue;
+      const pos = state.doc.resolve(chord.from).before();
+      lines.set(pos, [...(lines.get(pos) ?? []), chord]);
+    }
+    const tr = state.tr;
+    // From the last line up, so that earlier positions stay valid.
+    for (const [pos, chords] of [...lines].sort((a, b) => b[0] - a[0])) {
+      const box = this.boxOf(pos);
+      const start = pos + 1;
+      const text = state.doc.nodeAt(pos)!.textContent;
+      const cursor = $head.before(1) === pos ? Math.max(anchor, head) - start : 0;
+      chords.forEach((c) => tr.removeMark(c.from, c.to, chordType));
+      const others = chordsIn(tr.doc, start, start + text.length).map((c) => c.to - start);
+      const length = Math.max(cursor, text.trimEnd().length, ...others);
+      if (length < text.length) tr.delete(start + length, start + text.length);
+      const placed = chords.map((c) => {
+        const { row, distance } = this.held.get(c.id)!;
+        return { id: c.id, symbol: c.symbol, row: Math.min(row, box.rows - 1), x: this.startEdge(box) + (dir === 'rtl' ? -1 : 1) * distance * fontSize, distance };
+      });
+      this.anchorChords(tr, box, placed.sort((a, b) => a.row - b.row || a.distance - b.distance), length);
+      if ($head.before(1) !== pos) chords.forEach((c) => this.held.delete(c.id));
+    }
+    if (tr.doc.eq(state.doc)) return;
+    // Padding must stay after the cursor. Changes in earlier lines move the cursor along.
+    const cursorAt = (pos: number) => {
+      const from = state.doc.resolve(pos);
+      return tr.doc.resolve(0).posAtIndex(from.index(0)) + 1 + from.parentOffset;
+    };
+    tr.setSelection(TextSelection.create(tr.doc, cursorAt(anchor), cursorAt(head)));
+    this.settling = true;
+    this.dispatchChords(tr, cause);
+    this.settling = false;
   }
 
   private spaceWidth(): number {
@@ -628,6 +736,112 @@ export class SheetEditor {
         group ??= tr;
       }
     });
+  }
+
+  // ---- Sections ----------------------------------------------------------------------------
+
+  /** The section around a line, as line numbers: from its name to the next name. Without names, up to the empty lines. */
+  private sectionAt(pos: number) {
+    const lines: { pos: number; node: Node }[] = [];
+    this.doc.forEach((node, at) => node.type === lineType && lines.push({ pos: at, node }));
+    const index = Math.max(0, lines.findIndex((l) => l.pos === pos));
+    const isName = (i: number) => lines[i].node.attrs.kind === 'section';
+    const isEmpty = (i: number) => !lines[i].node.content.size;
+    let from = index;
+    while (from > 0 && !isName(from)) from--;
+    const named = isName(from);
+    let to = index + 1;
+    if (named) while (to < lines.length && !isName(to)) to++;
+    else {
+      from = index;
+      while (from > 0 && !isEmpty(from - 1)) from--;
+      while (to < lines.length && !isEmpty(to) && !isName(to)) to++;
+      while (to < lines.length && isEmpty(to)) to++;
+    }
+    let end = to;
+    while (end > from + 1 && isEmpty(end - 1)) end--;
+    const after = to < lines.length ? lines[to].pos : this.doc.content.size;
+    return { lines: lines.slice(from, end).map((l) => l.node), start: lines[from].pos, after, named, gap: to - end, isLast: to === lines.length };
+  }
+
+  private get cursorLine() {
+    const { $head } = this.view.state.selection;
+    return $head.parent.type === lineType ? $head.before() : this.snapshot.layout.boxes[2].pos;
+  }
+
+  /** Remembers a whole section, words and chords. Also works between songs. */
+  copySection(pos = this.cursorLine) {
+    const { lines, named, gap } = this.sectionAt(pos);
+    this.copiedSection = { name: named ? lines[0].textContent : null, lines: named ? lines.slice(1) : lines, gap };
+    this.emit();
+  }
+
+  /** "Verse 1" becomes the next free number. A name without a number stays as it is. */
+  private nextName(name: string) {
+    const [, base, number] = /^(.*?)(\d+)\s*$/.exec(name) ?? [];
+    if (!number) return name;
+    let last = 0;
+    this.doc.forEach((node) => {
+      const text = node.textContent;
+      if (node.attrs.kind === 'section' && text.startsWith(base) && /^\d+\s*$/.test(text.slice(base.length))) last = Math.max(last, Number(text.slice(base.length)));
+    });
+    return base + (last + 1);
+  }
+
+  /**
+   * Puts the copied section under a name that has nothing below it yet, or otherwise as a new section after this one.
+   * The first line's words are then selected, ready to be replaced.
+   */
+  pasteSection(pos = this.cursorLine) {
+    if (!this.copiedSection) return;
+    const { name, lines, gap } = this.copiedSection;
+    const target = this.sectionAt(pos);
+    const empty = () => lineType.create();
+    const copies = lines.map((line) => {
+      const parts: Node[] = [];
+      line.forEach((part) => {
+        const chord = chordType.isInSet(part.marks);
+        parts.push(chord ? part.mark([chordType.create({ ...chord.attrs, id: newId() })]) : part);
+      });
+      return lineType.create({ kind: line.attrs.kind }, parts);
+    });
+    const spacing = Math.max(target.gap, target.isLast ? 0 : gap);
+    const below = Array.from({ length: target.isLast ? 0 : spacing }, empty);
+    const tr = closeHistory(this.view.state.tr).setMeta(CHORD_EDIT, true);
+    let at: number;
+    let above = 0;
+    if (target.named && target.lines.length === 1) {
+      at = target.start + target.lines[0].nodeSize;
+      tr.replaceWith(at, target.after, [...copies, ...below]);
+    } else {
+      at = target.after;
+      const lead = target.gap || !gap ? [] : [empty()];
+      const heading = name === null ? [] : [lineType.create({ kind: 'section' }, name ? schema.text(this.nextName(name)) : null)];
+      above = lead.length + heading.length;
+      tr.insert(at, [...lead, ...heading, ...copies, ...below]);
+    }
+    let index = tr.doc.resolve(at).index() + above;
+    while (index < tr.doc.childCount - 1 && !tr.doc.child(index).textContent.trim()) index++;
+    const start = tr.doc.resolve(0).posAtIndex(index) + 1;
+    tr.setSelection(TextSelection.create(tr.doc, start, start + tr.doc.child(index).content.size));
+    this.setMode('text');
+    this.view.dispatch(tr.scrollIntoView());
+    this.view.focus();
+  }
+
+  duplicateSection(pos = this.cursorLine) {
+    this.copySection(pos);
+    this.pasteSection(pos);
+  }
+
+  deleteSection(pos = this.cursorLine) {
+    const { start, after } = this.sectionAt(pos);
+    const tr = closeHistory(this.view.state.tr).setMeta(CHORD_EDIT, true);
+    const all = start === this.doc.child(0).nodeSize + this.doc.child(1).nodeSize && after === this.doc.content.size;
+    if (all) tr.replaceWith(start, after, lineType.create());
+    else tr.delete(start, after);
+    this.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(start, tr.doc.content.size)))));
+    this.view.focus();
   }
 
   // ---- Song commands -------------------------------------------------------------------------

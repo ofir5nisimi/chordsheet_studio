@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Node } from 'prosemirror-model';
 import {
-  ClipboardCopy, ClipboardPaste, FileText, FoldVertical, Languages, Library as LibraryIcon, Minus, PilcrowLeft, PilcrowRight, Plus, Printer, Redo2, SeparatorVertical, Undo2,
+  ClipboardCopy, ClipboardPaste, CopyPlus, FileText, FoldVertical, Languages, Library as LibraryIcon, Minus, PilcrowLeft, PilcrowRight, Plus, Printer, Redo2, SeparatorVertical, Undo2,
 } from 'lucide-react';
 import { PAGE_W } from '../editor/flow';
 import { sheetHeight, type SheetEditor } from '../editor/SheetEditor';
@@ -61,6 +61,8 @@ export function App() {
   const scale = zoom ?? fitScale;
   const scaleRef = useRef(scale);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  const showText = useCallback((text: string) => setToast({ text }), []);
 
   const onReady = useCallback((e: SheetEditor | null, el: HTMLElement | null) => {
     setEditor(e);
@@ -268,11 +270,11 @@ export function App() {
         onNew={() => switchTo(blankSong(language))}
         onPdf={savePdf}
         onLanguage={() => setLanguage(language === 'he' ? 'en' : 'he')}
-        onToast={(text) => setToast({ text })}
+        onToast={showText}
       />
       <main ref={stage} className="stage" dir="ltr">
         <SizedSheet editor={editor} scale={scale}>
-          <Sheet initialDoc={initial.doc} scale={scale} t={t} onReady={onReady} />
+          <Sheet initialDoc={initial.doc} scale={scale} t={t} onReady={onReady} onToast={showText} />
         </SizedSheet>
       </main>
       <footer className="zoom" aria-label={t.zoom}>
@@ -381,6 +383,13 @@ function Toolbar({ editor, language, saveState, busy, onLibrary, onNew, onPdf, o
           {sectionNames.map((name) => <option key={name}>{name}</option>)}
           <option value="*">{t.toggleSection}</option>
         </select>
+        <button
+          title={t.duplicateHint}
+          onClick={() => {
+            editor.duplicateSection();
+            onToast(t.sectionPasted);
+          }}
+        ><CopyPlus />{t.duplicateSection}</button>
         <div className="group">
           <button
             className="icon"
