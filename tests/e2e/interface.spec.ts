@@ -92,7 +92,82 @@ test('help opens and closes', async ({ app }) => {
 });
 
 test.describe('phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  // The height that is really left between the bars of a phone browser.
+  test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+
+  const inView = async (app: Page, el: Locator) => {
+    const b = (await el.boundingBox())!;
+    const size = app.viewportSize()!;
+    expect(b.y).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.height).toBeLessThanOrEqual(size.height + 0.5);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(size.width + 0.5);
+  };
+
+  test('the song gets nearly the whole screen, and the page itself scrolls', async ({ app }) => {
+    await openSong(app, SONG);
+    expect((await app.locator('.topbar').boundingBox())!.height).toBeLessThanOrEqual(50);
+    await app.evaluate(() => scrollTo(0, 900));
+    // Scrolling the document is what makes a phone browser hide its address bar.
+    expect(await app.evaluate(() => [scrollY, document.querySelector('.stage')!.scrollTop])).toEqual([900, 0]);
+    expect((await app.locator('.topbar').boundingBox())!.y).toBe(0);
+    await expect(app.locator('.toast')).toHaveCount(0);
+    const covered = await app.evaluate(() => [80, 300, 655].map((y) => !!document.elementFromPoint(190, y)?.closest('.stage')));
+    expect(covered).toEqual([true, true, true]);
+  });
+
+  for (const where of ['first', 'middle', 'last'] as const) {
+    test(`the chord strip is whole and its line stays in view, ${where} line, also with the keyboard`, async ({ app }) => {
+      await openSong(app, { title: 'שיר', artist: 'זמר', lines: Array.from({ length: 40 }, (_, i) => `שורה מספר ${i + 1} בשיר`) });
+      await app.getByRole('button', { name: 'אקורדים', exact: true }).tap();
+      const target = line(app, { first: 0, middle: 20, last: 39 }[where]);
+      await target.scrollIntoViewIfNeeded();
+      const l = (await letters(target))[5];
+      await app.touchscreen.tap(Math.round(l.x), l.y);
+      const picker = app.locator('.picker');
+      const check = async () => {
+        for (const el of [picker, picker.locator('input'), picker.getByRole('button', { name: 'סגירה' }), target]) await inView(app, el);
+        const [strip, row, bar] = await Promise.all([picker, target, app.locator('.topbar')].map((x) => x.boundingBox()));
+        expect(row!.y + row!.height).toBeLessThanOrEqual(strip!.y + 0.5);
+        expect(row!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 0.5);
+      };
+      await check();
+      await picker.locator('input').tap();
+      // The keyboard takes the lower part of the screen.
+      await app.setViewportSize({ width: 390, height: 350 });
+      await app.waitForTimeout(100);
+      await check();
+      await picker.locator('input').fill('F#m7');
+      await picker.getByRole('button', { name: 'הוספה' }).tap();
+      await expect(chord(app, 0)).toHaveText('F♯m7');
+      expect(Math.abs((await centerX(chord(app, 0))) - Math.round(l.x))).toBeLessThan(0.6);
+    });
+  }
+
+  test('with the settings open a tap only selects the line', async ({ app }) => {
+    await openSong(app, SONG);
+    await app.getByRole('button', { name: 'אקורדים', exact: true }).tap();
+    await app.getByRole('button', { name: 'הגדרות' }).tap();
+    await line(app, 2).tap();
+    await expect(app.locator('.picker')).toHaveCount(0);
+    await expect(app.locator('.panel input[type=range]')).toBeVisible();
+    await inView(app, app.locator('.panel').getByRole('button', { name: 'סגירה' }));
+    await app.locator('.panel').getByRole('button', { name: 'סגירה' }).tap();
+    await line(app, 2).tap();
+    await expect(app.locator('.picker')).toBeVisible();
+  });
+
+  test('a chord that is there can be changed and deleted from the strip', async ({ app }) => {
+    await openSong(app, SONG);
+    await app.getByRole('button', { name: 'אקורדים', exact: true }).tap();
+    const before = await app.locator('.chord-label').count();
+    await chord(app, 0).tap();
+    const picker = app.locator('.picker');
+    await expect(picker.getByRole('button', { name: 'שינוי' })).toBeVisible();
+    await picker.getByRole('button', { name: 'מחיקת האקורד' }).tap();
+    await expect(app.locator('.chord-label')).toHaveCount(before - 1);
+    await expect(picker).toHaveCount(0);
+  });
 
   test('large letters in one column, chords above their words, nothing wider than the screen', async ({ app }) => {
     await openSong(app, SONG);
@@ -100,7 +175,7 @@ test.describe('phone', () => {
     const c = (await chord(app, 0).boundingBox())!;
     expect(c.y + c.height / 2).toBeLessThan(all[0].y - 14);
     for (const [i, at] of [0, 15].entries()) expect(Math.abs((await centerX(chord(app, i))) - all[at].x)).toBeLessThan(0.6);
-    expect(await line(app, 1).evaluate((e) => e.getBoundingClientRect().height / (e as HTMLElement).offsetHeight * parseFloat(getComputedStyle(e).fontSize))).toBeCloseTo(18, 0);
+    expect(await line(app, 1).evaluate((e) => e.getBoundingClientRect().height / (e as HTMLElement).offsetHeight * parseFloat(getComputedStyle(e).fontSize))).toBeCloseTo(16, 0);
     const wide = await app.evaluate(() => [document.documentElement.scrollWidth, document.querySelector('.stage')!.scrollWidth]);
     expect(Math.max(...wide)).toBeLessThanOrEqual(390);
   });
@@ -117,14 +192,15 @@ test.describe('phone', () => {
 
   test('print and PDF are the real pages, the same as on a computer', async ({ app }) => {
     await openSong(app, SONG);
-    const scrolled = () => app.locator('.stage').evaluate((e) => e.scrollTop);
-    await app.locator('.stage').evaluate((e) => e.scrollTo(0, 1500));
+    const scrolled = () => app.evaluate(() => scrollY);
+    await app.evaluate(() => scrollTo(0, 1500));
+    await app.getByRole('button', { name: 'הגדרות' }).tap();
     const fromPhone = { print: await print(app), pdf: await pdfItems(await download(app, 'שמירת PDF')) };
     // Back in one column afterwards.
     expect(await app.locator('.page.plain').count()).toBe(1);
     await expect.poll(scrolled).toBe(1500);
     await app.setViewportSize({ width: 1480, height: 1000 });
-    await expect(app.locator('.topbar')).toBeVisible();
+    await expect(app.locator('.page.plain')).toHaveCount(0);
     const pages = await app.locator('.page').count();
     const fromComputer = { print: await print(app), pdf: await pdfItems(await download(app, 'שמירת PDF')) };
     for (const kind of ['print', 'pdf'] as const) {

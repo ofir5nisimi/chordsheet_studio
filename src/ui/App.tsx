@@ -10,16 +10,16 @@ import {
   currentSongId, deleteSong, fromFile, importLegacySongs, listSongs, loadSong, oldSongsLeft, PREFIX, readBackup, restoreBackup, restoreSong, saveSong, setCurrentSongId, songKey, toBackup, toFile, type StoredSong,
 } from '../song/library';
 import { makeSong, newId, readSong } from '../song/schema';
-import { PhoneHeader, PhoneTabs, TopBar, Zoom, type SaveState } from './Bars';
+import { PhoneBar, TopBar, Zoom, type SaveState } from './Bars';
 import { Help } from './Help';
-import { isTouch, useMedia } from './hooks';
+import { isTouch, PHONE, useMedia } from './hooks';
 import { Panel } from './Panel';
 import { Sheet } from './Sheet';
 import { SongsDrawer, SongsPane, type SongsProps } from './Songs';
 import { STRINGS, type Language } from './strings';
 
 /** Letters of a song on a phone, in screen pixels. */
-const READING_SIZE = 18;
+const READING_SIZE = 16;
 
 interface Current {
   id: string;
@@ -45,6 +45,9 @@ const blankSong = (language: Language): Current => ({
   doc: makeSong({ settings: { dir: language === 'he' ? 'rtl' : 'ltr' } }),
 });
 
+/** A phone scrolls the whole document, so that the browser can hide its address bar. */
+const scrollerOf = (stage: HTMLElement): Element => (matchMedia(PHONE).matches ? document.scrollingElement! : stage);
+
 const isBlank = (doc: Node) => doc.textContent.trim() === '';
 
 export function App() {
@@ -58,7 +61,7 @@ export function App() {
   const [songs, setSongs] = useState(listSongs);
   const [oldSongs, setOldSongs] = useState(oldSongsLeft);
   const [saveState, setSaveState] = useState<SaveState>('saved');
-  const phone = useMedia('(max-width: 759px)');
+  const phone = useMedia(PHONE);
   const wide = useMedia('(min-width: 1180px)');
   const [songsDocked, setSongsDocked] = useState(() => localStorage.getItem('chordsheet:songs') !== 'hidden');
   const [drawer, setDrawer] = useState(false);
@@ -69,15 +72,15 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null);
   const [busy, setBusy] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState({ width: 1000, height: 800 });
+  const [room, setRoom] = useState(1000);
   const [zoom, setZoom] = useState<number | null>(null);
   const fontSize = useSyncExternalStore(editor?.subscribe ?? never, () => editor?.getSnapshot().settings.fontSize ?? 14);
   // A phone shows the song as one column of large letters. The pages are still what is printed.
   const reads = phone && !showPaper;
-  const base = reads ? READING_SIZE / fontSize : Math.min(1, Math.max(0.3, (room.width - (phone ? 16 : 64)) / PAGE_W));
+  const base = reads ? READING_SIZE / fontSize : Math.min(1, Math.max(0.3, (room - (phone ? 16 : 64)) / PAGE_W));
   const scale = zoom ?? base;
   const reading = useMemo(
-    () => (reads && !printing ? { width: room.width / scale, margin: 18 / scale, minHeight: room.height / scale } : null),
+    () => (reads && !printing ? { width: room / scale, margin: 16 / scale, minHeight: window.screen.height / scale } : null),
     [reads, printing, room, scale],
   );
   const fileInput = useRef<HTMLInputElement>(null);
@@ -92,11 +95,12 @@ export function App() {
   /** Reads the real pages at full size, whatever the zoom is and even while a phone shows the song in one column. */
   const readPages = useCallback(() => {
     if (!sheet.current) return [];
-    const { scrollTop, scrollLeft } = stage.current!;
+    const scroller = scrollerOf(stage.current!);
+    const { scrollTop, scrollLeft } = scroller;
     flushSync(() => setPrinting(true));
     const pages = snapshotPages(sheet.current, 1);
     flushSync(() => setPrinting(false));
-    stage.current!.scrollTo(scrollLeft, scrollTop);
+    scroller.scrollTo(scrollLeft, scrollTop);
     return pages;
   }, []);
   useEffect(() => {
@@ -104,10 +108,11 @@ export function App() {
     let place = { left: 0, top: 0 };
     return enablePrinting(
       () => {
-        place = { left: stage.current!.scrollLeft, top: stage.current!.scrollTop };
+        const { scrollLeft, scrollTop } = scrollerOf(stage.current!);
+        place = { left: scrollLeft, top: scrollTop };
         return readPages();
       },
-      () => setTimeout(() => stage.current?.scrollTo(place), 50),
+      () => setTimeout(() => stage.current && scrollerOf(stage.current).scrollTo(place), 50),
     );
   }, [readPages]);
   useEffect(() => {
@@ -122,7 +127,7 @@ export function App() {
   }, [toast]);
   useEffect(() => {
     const el = stage.current!;
-    const observer = new ResizeObserver(() => setRoom({ width: el.clientWidth, height: el.clientHeight }));
+    const observer = new ResizeObserver(() => setRoom(el.clientWidth));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -135,6 +140,12 @@ export function App() {
     if (hidden > 0) el.scrollLeft = hidden * (across.current ?? (editor?.getSnapshot().settings.dir === 'ltr' ? 0 : 1));
     else across.current = null;
   }, [editor, scale, room, songId]);
+
+  // While the settings are open, or chords are placed, a tap on a line selects it without opening the keyboard.
+  const mode = useSyncExternalStore(editor?.subscribe ?? never, () => editor?.getSnapshot().mode ?? 'text');
+  useEffect(() => {
+    editor?.setKeyboard(!(phone && (panelOpen || mode === 'chords')));
+  }, [editor, phone, panelOpen, mode]);
 
   // ---- Saving: every change is stored by itself --------------------------------------------
 
@@ -210,7 +221,7 @@ export function App() {
       editor!.load(next.doc);
       setSaveState('saved');
       setDrawer(false);
-      stage.current?.scrollTo(0, 0);
+      scrollerOf(stage.current!).scrollTo(0, 0);
     },
     [editor, flush, t],
   );
@@ -363,7 +374,7 @@ export function App() {
       onPdf={savePdf}
       onExport={() => download(toFile(editor.doc), 'application/json', songName() + '.json')}
       onToast={showText}
-      view={phone ? { paper: showPaper, onPaper: (paper) => { setShowPaper(paper); setZoom(null); }, zoom: zoomControl } : undefined}
+      view={phone ? { paper: showPaper, onPaper: (paper) => { setShowPaper(paper); setZoom(null); }, zoom: zoomControl, onClose: () => setPanelOpen(false) } : undefined}
     />
   );
 
@@ -372,30 +383,32 @@ export function App() {
       {wide && songsDocked && <SongsPane {...list} />}
       <div className="work">
         {editor && (phone
-          ? <PhoneHeader editor={editor} t={t} saveState={saveState} busy={busy} onSongs={toggleSongs} onPdf={savePdf} />
+          ? (
+            <PhoneBar
+              editor={editor}
+              t={t}
+              saveState={saveState}
+              panelOpen={panelOpen}
+              onSongs={toggleSongs}
+              onMode={chooseMode}
+              onPanel={() => {
+                (document.activeElement as HTMLElement | null)?.blur();
+                editor.closePicker();
+                setPanelOpen(!panelOpen);
+              }}
+            />
+          )
           : <TopBar editor={editor} t={t} saveState={saveState} songsOpen={wide && songsDocked} onSongs={toggleSongs} />)}
         <main ref={stage} className="stage" dir="ltr" data-reading={reads} onScroll={(e) => {
           const { scrollWidth, clientWidth, scrollLeft } = e.currentTarget;
           across.current = scrollWidth > clientWidth ? scrollLeft / (scrollWidth - clientWidth) : null;
         }}>
           <SizedSheet editor={editor} scale={scale}>
-            <Sheet initialDoc={initial.doc} scale={printing ? 1 : scale} reading={reading} t={t} onReady={onReady} onToast={showText} />
+            <Sheet initialDoc={initial.doc} scale={printing ? 1 : scale} reading={reading} selectOnly={phone && panelOpen} t={t} onReady={onReady} onToast={showText} />
           </SizedSheet>
         </main>
         {!phone && zoomControl}
         {phone && panelOpen && panel}
-        {phone && editor && (
-          <PhoneTabs
-            editor={editor}
-            t={t}
-            panelOpen={panelOpen}
-            onMode={chooseMode}
-            onPanel={() => {
-              (document.activeElement as HTMLElement | null)?.blur();
-              setPanelOpen(!panelOpen);
-            }}
-          />
-        )}
       </div>
       {!phone && panel}
       <input

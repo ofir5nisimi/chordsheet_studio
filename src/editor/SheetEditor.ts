@@ -261,6 +261,11 @@ export class SheetEditor {
     this.refresh();
   }
 
+  /** Whether a tap on the text opens the keyboard of a touch screen. */
+  setKeyboard(on: boolean) {
+    this.view.dom.inputMode = on ? 'text' : 'none';
+  }
+
   setMode(mode: Mode) {
     this.mode = mode;
     this.picker = null;

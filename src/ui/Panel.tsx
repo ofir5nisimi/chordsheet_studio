@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { ClipboardPaste, Copy, CopyPlus, FileDown, FileText, Minus, Plus, Printer } from 'lucide-react';
+import { ClipboardPaste, Copy, CopyPlus, FileDown, FileText, Minus, Plus, Printer, X } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
 import { FONT_MAX, FONT_MIN, SPACING_MAX } from '../song/schema';
 import { AddSection } from './Bars';
@@ -14,7 +14,7 @@ interface Props {
   onExport: () => void;
   onToast: (text: string) => void;
   /** Only on a phone: how the song is shown on the screen. */
-  view?: { paper: boolean; onPaper: (paper: boolean) => void; zoom: React.ReactNode };
+  view?: { paper: boolean; onPaper: (paper: boolean) => void; zoom: React.ReactNode; onClose: () => void };
 }
 
 /** Everything about the song, the page and the selected line, always with names. */
@@ -24,16 +24,15 @@ export function Panel({ editor, t, busy, onPdf, onExport, onToast, view }: Props
   const { transpose, fontSize } = settings;
 
   const lineTools = <SelectedLine editor={editor} t={t} withSections={!!view} onToast={onToast} />;
-  const print = <button onClick={() => window.print()}><Printer />{t.print}</button>;
 
   return (
     <section className="panel" aria-label={t.settings} onMouseDown={keepFocus}>
-      {view ? lineTools : (
-        <div className="part output">
-          <button className="primary" disabled={busy} onClick={onPdf}><FileText />{busy ? t.preparing : t.pdf}</button>
-          {print}
-        </div>
-      )}
+      <div className="part output">
+        <button className="primary" disabled={busy} onClick={onPdf}><FileText />{busy ? t.preparing : t.pdf}</button>
+        <button onClick={() => window.print()}><Printer />{t.print}</button>
+        {view && <button className="icon quiet" title={t.close} aria-label={t.close} onClick={view.onClose}><X /></button>}
+      </div>
+      {view && lineTools}
       <div className="part">
         <h3>{t.song}</h3>
         <div className="field" role="group" aria-label={t.transpose}>
@@ -89,7 +88,6 @@ export function Panel({ editor, t, busy, onPdf, onExport, onToast, view }: Props
       </div>
       {!view && lineTools}
       <div className="part">
-        {view && print}
         <button className="quiet wide" onClick={onExport}><FileDown />{t.exportFile}</button>
       </div>
     </section>

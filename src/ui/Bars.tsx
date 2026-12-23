@@ -1,4 +1,4 @@
-import { ChevronDown, ListMusic, Minus, Music, PanelRight, Plus, Redo2, SlidersHorizontal, Type, Undo2 } from 'lucide-react';
+import { ChevronDown, ListMusic, Minus, PanelRight, Plus, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
 import type { Mode, SheetEditor } from '../editor/SheetEditor';
 import { keepFocus, useEditor } from './hooks';
 import type { Strings } from './strings';
@@ -64,29 +64,21 @@ function SaveNote({ state, t }: { state: SaveState; t: Strings }) {
   return <span className="save-state" data-state={state}>{state === 'failed' ? t.saveFailed : state === 'saving' ? t.saving : t.saved}</span>;
 }
 
-export function PhoneHeader({ editor, t, saveState, busy, onSongs, onPdf }: { editor: SheetEditor; t: Strings; saveState: SaveState; busy: boolean; onSongs: () => void; onPdf: () => void }) {
-  const { doc } = useEditor(editor);
-  return (
-    <header className="phone-header" onMouseDown={keepFocus}>
-      <button className="icon quiet" title={t.songs} aria-label={t.songs} onClick={onSongs}><ListMusic /></button>
-      <div className="names">
-        <strong dir="auto">{doc.child(0).textContent.trim() || t.untitled}</strong>
-        {saveState === 'failed' ? <SaveNote state={saveState} t={t} /> : <span dir="auto">{doc.child(1).textContent}</span>}
-      </div>
-      <History editor={editor} t={t} />
-      <button className="primary" aria-label={t.pdf} disabled={busy} onClick={onPdf}>PDF</button>
-    </header>
-  );
-}
-
-export function PhoneTabs({ editor, t, panelOpen, onMode, onPanel }: { editor: SheetEditor; t: Strings; panelOpen: boolean; onMode: (mode: Mode) => void; onPanel: () => void }) {
+/** On a phone everything is in one slim bar, to leave the screen to the song. */
+export function PhoneBar({ editor, t, saveState, panelOpen, onSongs, onMode, onPanel }: { editor: SheetEditor; t: Strings; saveState: SaveState; panelOpen: boolean; onSongs: () => void; onMode: (mode: Mode) => void; onPanel: () => void }) {
   const { mode } = useEditor(editor);
   return (
-    <nav className="tabs" onMouseDown={keepFocus}>
-      <button aria-pressed={!panelOpen && mode === 'text'} onClick={() => onMode('text')}><Type />{t.text}</button>
-      <button aria-pressed={!panelOpen && mode === 'chords'} onClick={() => onMode('chords')}><Music />{t.chords}</button>
-      <button aria-pressed={panelOpen} aria-expanded={panelOpen} onClick={onPanel}><SlidersHorizontal />{t.settings}</button>
-    </nav>
+    <header className="topbar" onMouseDown={keepFocus}>
+      <button className="icon quiet" title={t.songs} aria-label={t.songs} onClick={onSongs}><ListMusic /></button>
+      <div className="segmented" role="group">
+        <button aria-pressed={mode === 'text'} onClick={() => onMode('text')}>{t.text}</button>
+        <button aria-pressed={mode === 'chords'} onClick={() => onMode('chords')}>{t.chords}</button>
+      </div>
+      <span className="space" />
+      <History editor={editor} t={t} />
+      <button className="icon quiet" title={t.settings} aria-label={t.settings} aria-expanded={panelOpen} onClick={onPanel}><SlidersHorizontal /></button>
+      {saveState === 'failed' && <SaveNote state={saveState} t={t} />}
+    </header>
   );
 }
 

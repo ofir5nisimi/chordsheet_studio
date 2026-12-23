@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Trash2, X } from 'lucide-react';
 import { normalizeChord, parseChord, suggestChords } from '../music/chord';
 import type { Picker } from '../editor/SheetEditor';
-import { isTouch } from './hooks';
+import { isTouch, keepFocus, PHONE, useMedia, visibleArea } from './hooks';
 import type { Strings } from './strings';
 
 interface Props {
@@ -39,16 +41,40 @@ export function ChordPicker({ picker, used, scale, offset, t, onPreview, onCommi
     input.current?.select();
   }, []);
 
-  // Keep the whole picker on screen: slide sideways, or open upwards near the bottom.
+  // On a phone the picker is a strip at the bottom. The line it works on moves up to stay visible above it.
+  const docked = useMedia(PHONE);
+  const { y } = picker.spot;
   useLayoutEffect(() => {
+    if (!docked) return;
+    const show = () => {
+      const el = box.current;
+      const view = visualViewport!;
+      if (!el) return;
+      // Some browsers put the keyboard over the page instead of making the page smaller.
+      el.style.bottom = `${Math.max(0, innerHeight - view.height - view.offsetTop)}px`;
+      const top = document.querySelector('.sheet')!.getBoundingClientRect().top + y * scale;
+      const bar = document.querySelector('.topbar')!.getBoundingClientRect().bottom;
+      const below = top + offset + 12 - el.getBoundingClientRect().top;
+      if (below > 0) scrollBy(0, below);
+      else if (top < bar + 8) scrollBy(0, top - bar - 8);
+    };
+    show();
+    visualViewport!.addEventListener('resize', show);
+    return () => visualViewport!.removeEventListener('resize', show);
+  }, [docked, y, scale, offset]);
+
+  // Elsewhere keep the whole picker on screen: slide sideways, or open upwards near the bottom.
+  useLayoutEffect(() => {
+    if (docked) return;
     const el = box.current!;
-    const area = el.closest('.stage')!.getBoundingClientRect();
+    const area = visibleArea(el);
     el.style.transform = '';
     const r = el.getBoundingClientRect();
     const dx = r.left < area.left + 8 ? area.left + 8 - r.left : r.right > area.right - 8 ? area.right - 8 - r.right : 0;
-    const dy = r.bottom > area.bottom - 8 ? -(r.height + offset + 14) : 0;
+    const above = -(r.height + offset + 14);
+    const dy = r.bottom <= area.bottom - 8 ? 0 : r.top + above >= area.top + 8 ? above : Math.max(area.top + 8 - r.top, area.bottom - 8 - r.bottom);
     el.style.transform = `translate(${dx}px, ${dy}px)`;
-  }, [picker, offset, list.length]);
+  }, [docked, picker, offset, list.length]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') onClose();
@@ -63,15 +89,17 @@ export function ChordPicker({ picker, used, scale, offset, t, onPreview, onCommi
     e.stopPropagation();
   };
 
-  return (
+  const content = (
     <div
       ref={box}
-      className="picker"
+      className={docked ? 'picker docked' : 'picker'}
       role="dialog"
       aria-label={t.chordName}
       dir={t.dir}
-      style={{ left: picker.spot.x * scale - 130, top: picker.spot.y * scale + offset + 6 }}
+      style={docked ? undefined : { left: picker.spot.x * scale - 130, top: y * scale + offset + 6 }}
       onKeyDown={onKeyDown}
+      // Without this a tap on a button first closes the keyboard, the strip moves, and the tap misses.
+      onMouseDown={keepFocus}
     >
       <div className="picker-row">
         <input
@@ -89,7 +117,9 @@ export function ChordPicker({ picker, used, scale, offset, t, onPreview, onCommi
             setActive(0);
           }}
         />
-        <button className="primary" onClick={() => onCommit(choice)}>{t.add}</button>
+        <button className="primary" onClick={() => onCommit(choice)}>{picker.editing ? t.change : t.add}</button>
+        {docked && picker.editing && <button className="icon quiet danger" title={t.removeChord} aria-label={t.removeChord} onClick={onDelete}><Trash2 /></button>}
+        {docked && <button className="icon quiet" title={t.close} aria-label={t.close} onClick={onClose}><X /></button>}
       </div>
       <div className="picker-list" role="listbox" dir="ltr">
         {list.map((symbol, i) => {
@@ -108,9 +138,10 @@ export function ChordPicker({ picker, used, scale, offset, t, onPreview, onCommi
           );
         })}
       </div>
-      {picker.editing && (
+      {picker.editing && !docked && (
         <button className="picker-delete" onClick={onDelete}>{t.removeChord}</button>
       )}
     </div>
   );
+  return docked ? createPortal(content, document.body) : content;
 }

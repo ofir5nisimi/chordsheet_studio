@@ -37,7 +37,7 @@ const he = {
   zoom: 'תצוגה', zoomIn: 'הגדלת התצוגה', zoomOut: 'הקטנת התצוגה', zoomFit: 'התאמה לרוחב',
   pages: (n: number) => (n === 1 ? 'דף אחד' : `${n} דפים`), page: (n: number, of: number) => `דף ${n} מתוך ${of}`,
   title: 'שם השיר', artist: 'אמן', line: 'כתבו או הדביקו כאן את המילים',
-  chordName: 'אקורד', chordExample: 'למשל Am7 או C/E', useText: (s: string) => `הוספת "${s}" כטקסט`, removeChord: 'מחיקת האקורד', add: 'הוספה', columnBreak: 'עמודה חדשה',
+  chordName: 'אקורד', chordExample: 'למשל Am7 או C/E', useText: (s: string) => `הוספת "${s}" כטקסט`, removeChord: 'מחיקת האקורד', add: 'הוספה', change: 'שינוי', columnBreak: 'עמודה חדשה',
   otherLanguage: 'English',
 };
 
@@ -82,7 +82,7 @@ const en: Strings = {
   zoom: 'View', zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomFit: 'Fit width',
   pages: (n) => (n === 1 ? 'One page' : `${n} pages`), page: (n, of) => `Page ${n} of ${of}`,
   title: 'Song title', artist: 'Artist', line: 'Type or paste the lyrics here',
-  chordName: 'Chord', chordExample: 'e.g. Am7 or C/E', useText: (s) => `Add "${s}" as text`, removeChord: 'Delete chord', add: 'Add', columnBreak: 'New column',
+  chordName: 'Chord', chordExample: 'e.g. Am7 or C/E', useText: (s) => `Add "${s}" as text`, removeChord: 'Delete chord', add: 'Add', change: 'Change', columnBreak: 'New column',
   otherLanguage: 'עברית',
 };
 

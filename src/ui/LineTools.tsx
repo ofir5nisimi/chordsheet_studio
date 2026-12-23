@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardPaste, Copy, Minus, Plus, UnfoldHorizontal } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
 import { SPACING_MAX } from '../song/schema';
-import { SPACING_STEP, useEditor, useSpacing } from './hooks';
+import { SPACING_STEP, useEditor, useSpacing, visibleArea } from './hooks';
 import type { Strings } from './strings';
 
 /** Buttons to copy and paste the chords of one line and to space its letters, beside the line under the pointer or the cursor. */
@@ -91,7 +91,7 @@ function Spacing({ editor, line, value, t, style, onClose }: SpacingProps) {
   useEffect(() => {
     const el = root.current!;
     el.querySelector('input')!.focus({ preventScroll: true });
-    const area = el.closest('.stage')!.getBoundingClientRect();
+    const area = visibleArea(el);
     const r = el.getBoundingClientRect();
     const dx = Math.max(0, area.left + 8 - r.left) - Math.max(0, r.right - area.right + 8);
     el.style.transform = `translate(${dx}px, ${Math.min(0, area.bottom - 8 - r.bottom)}px)`;

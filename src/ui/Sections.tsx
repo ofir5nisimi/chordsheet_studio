@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Ellipsis, X } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
-import { useEditor } from './hooks';
+import { useEditor, visibleArea } from './hooks';
 import type { Strings } from './strings';
 
 interface Props {
@@ -33,7 +33,7 @@ export function Sections({ editor, scale, t, onToast }: Props) {
   useEffect(() => {
     if (!menu) return;
     const el = list.current!;
-    const area = el.closest('.stage')!.getBoundingClientRect();
+    const area = visibleArea(el);
     const r = el.getBoundingClientRect();
     const dx = Math.max(0, area.left + 8 - r.left) - Math.max(0, r.right - area.right + 8);
     const dy = Math.min(0, area.bottom - 8 - r.bottom);

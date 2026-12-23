@@ -17,7 +17,16 @@ export function useMedia(query: string): boolean {
   return useSyncExternalStore(subscribe, () => matchMedia(query).matches);
 }
 
+export const PHONE = '(max-width: 759px)';
+
 export const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+/** The part of the stage that can be seen: a phone scrolls the whole document, other screens only the stage. */
+export function visibleArea(el: Element) {
+  const stage = el.closest('.stage')!.getBoundingClientRect();
+  const bar = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+  return { left: Math.max(0, stage.left), right: Math.min(innerWidth, stage.right), top: Math.max(bar, stage.top), bottom: Math.min(innerHeight, stage.bottom) };
+}
 
 /** Keeps the text cursor where it is when a button is pressed. */
 export const keepFocus = (e: React.MouseEvent) => (e.target as Element).closest('button') && e.preventDefault();

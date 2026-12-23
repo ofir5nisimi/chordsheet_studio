@@ -3,7 +3,7 @@ import type { Node } from 'prosemirror-model';
 import { COLUMN_GAP, columnLeft, MARGIN, PAGE_H, PAGE_W } from '../editor/flow';
 import { pageTop, SheetEditor, type Reading, type Spot } from '../editor/SheetEditor';
 import { ChordPicker } from './ChordPicker';
-import { useEditor } from './hooks';
+import { isTouch, useEditor } from './hooks';
 import { LineTools } from './LineTools';
 import { Sections } from './Sections';
 import type { Strings } from './strings';
@@ -12,13 +12,15 @@ interface Props {
   initialDoc: Node;
   scale: number;
   reading: Reading | null;
+  /** Settings of the selected line cover part of a phone: a tap then only selects. */
+  selectOnly: boolean;
   t: Strings;
   onReady: (editor: SheetEditor | null, sheet: HTMLElement | null) => void;
   onToast: (text: string) => void;
 }
 
 /** The paper: pages, the editable text and the chords above it. */
-export function Sheet({ initialDoc, scale, reading, t, onReady, onToast }: Props) {
+export function Sheet({ initialDoc, scale, reading, selectOnly, t, onReady, onToast }: Props) {
   const sheet = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<SheetEditor | null>(null);
@@ -42,7 +44,7 @@ export function Sheet({ initialDoc, scale, reading, t, onReady, onToast }: Props
       {editor && <Pages editor={editor} t={t} />}
       {editor && <SelectedLine editor={editor} />}
       <div ref={host} className="text" />
-      {editor && <Chords editor={editor} scale={scale} t={t} />}
+      {editor && <Chords editor={editor} scale={scale} selectOnly={selectOnly} t={t} />}
       {editor && <LineTools editor={editor} scale={scale} t={t} onToast={onToast} />}
       {editor && <Sections editor={editor} scale={scale} t={t} onToast={onToast} />}
     </div>
@@ -99,7 +101,7 @@ interface Drag {
   moved: boolean;
 }
 
-function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: Strings }) {
+function Chords({ editor, scale, selectOnly, t }: { editor: SheetEditor; scale: number; selectOnly: boolean; t: Strings }) {
   const { layout, settings, mode, selectedChord, picker, usedChords } = useEditor(editor);
   const [ghost, setGhost] = useState<Spot | null>(null);
   const [preview, setPreview] = useState('');
@@ -122,7 +124,7 @@ function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: S
       setGhost(null);
       const spot = editor.spotAt(e.clientX, e.clientY);
       const wasOpen = editor.getSnapshot().picker !== null;
-      if (spot && !e.shiftKey && (mode === 'chords' || (spot.inBand && !wasOpen))) {
+      if (spot && !selectOnly && !e.shiftKey && (mode === 'chords' || (spot.inBand && !wasOpen))) {
         e.preventDefault();
         e.stopPropagation();
         setPreview('');
@@ -144,10 +146,11 @@ function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: S
       paper.removeEventListener('pointerleave', onLeave);
       paper.removeEventListener('mousedown', onDown, true);
     };
-  }, [editor, mode]);
+  }, [editor, mode, selectOnly]);
 
   const finish = useCallback(() => {
-    if (mode === 'text') editor.view.focus();
+    // On a touch screen this would open the keyboard.
+    if (mode === 'text' && !isTouch()) editor.view.focus();
   }, [editor, mode]);
 
   const { fontSize } = settings;
@@ -188,7 +191,8 @@ function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: S
             if (drag.moved) {
               if (drag.spot) editor.moveChord(c.id, drag.spot);
               editor.selectChord(c.id);
-            } else {
+            } else if (selectOnly) editor.selectChord(c.id);
+            else {
               setPreview('');
               editor.editChord(c.id);
             }
