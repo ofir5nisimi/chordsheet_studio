@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { Node } from 'prosemirror-model';
+import { COLUMN_GAP, columnLeft, MARGIN, PAGE_H, PAGE_W } from '../editor/flow';
+import { pageTop, SheetEditor, type Spot } from '../editor/SheetEditor';
+import { ChordPicker } from './ChordPicker';
+import type { Strings } from './strings';
+
+interface Props {
+  initialDoc: Node;
+  scale: number;
+  t: Strings;
+  onReady: (editor: SheetEditor | null, sheet: HTMLElement | null) => void;
+}
+
+/** The paper: pages, the editable text and the chords above it. */
+export function Sheet({ initialDoc, scale, t, onReady }: Props) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const [editor, setEditor] = useState<SheetEditor | null>(null);
+  const first = useRef(initialDoc);
+
+  useLayoutEffect(() => {
+    const e = new SheetEditor(sheet.current!, host.current!, first.current);
+    setEditor(e);
+    onReady(e, sheet.current);
+    return () => {
+      onReady(null, null);
+      e.destroy();
+    };
+  }, [onReady]);
+
+  useLayoutEffect(() => editor?.setScale(scale), [editor, scale]);
+  useEffect(() => editor?.setPlaceholders({ title: t.title, artist: t.artist, line: t.line }), [editor, t]);
+
+  return (
+    <div ref={sheet} className="sheet" style={{ width: PAGE_W, transform: `scale(${scale})` }}>
+      {editor && <Pages editor={editor} t={t} />}
+      <div ref={host} className="text" />
+      {editor && <Chords editor={editor} scale={scale} t={t} />}
+    </div>
+  );
+}
+
+const useEditor = (editor: SheetEditor) => useSyncExternalStore(editor.subscribe, editor.getSnapshot);
+
+function Pages({ editor, t }: { editor: SheetEditor; t: Strings }) {
+  const { layout, settings } = useEditor(editor);
+  const { columns, dir } = settings;
+  return Array.from({ length: layout.pages }, (_, page) => {
+    const boxes = layout.boxes.filter((b) => b.isLine && b.page === page);
+    const top = MARGIN + (page ? 0 : layout.headerHeight);
+    const bottom = Math.max(0, ...boxes.map((b) => b.y + b.rows * b.rowHeight)) - pageTop(page);
+    return (
+      <div key={page} className="page" style={{ top: pageTop(page), width: PAGE_W, height: PAGE_H }}>
+        {page === 0 && <i className="rule" style={{ left: MARGIN, top: top - 9, width: PAGE_W - 2 * MARGIN, height: 1 }} />}
+        {settings.separators &&
+          Array.from({ length: columns - 1 }, (_, i) => (
+            <i
+              key={i}
+              className="rule"
+              style={{ left: Math.max(columnLeft(i, columns, dir), columnLeft(i + 1, columns, dir)) - COLUMN_GAP / 2, top, width: 1, height: Math.max(0, bottom - top) }}
+            />
+          ))}
+        {/* Where the page really ends: no line can go past this. */}
+        <i className="page-end" data-screen-only style={{ left: MARGIN, width: PAGE_W - 2 * MARGIN, top: PAGE_H - MARGIN }} />
+        {layout.pages > 1 && <span className="page-number" dir={t.dir} data-screen-only>{t.page(page + 1, layout.pages)}</span>}
+      </div>
+    );
+  });
+}
+
+interface Drag {
+  id: string;
+  startX: number;
+  startY: number;
+  grabX: number;
+  spot: Spot | null;
+  moved: boolean;
+}
+
+function Chords({ editor, scale, t }: { editor: SheetEditor; scale: number; t: Strings }) {
+  const { layout, settings, mode, selectedChord, picker, usedChords } = useEditor(editor);
+  const [ghost, setGhost] = useState<Spot | null>(null);
+  const [preview, setPreview] = useState('');
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  // Pointing and clicking on the paper. Runs before the text editor sees the event.
+  useEffect(() => {
+    const paper = root.current!.parentElement!;
+    const onMove = (e: PointerEvent) => {
+      const target = e.target as Element;
+      if (e.pointerType === 'touch' || e.buttons || target.closest('.chord-label, .picker')) return setGhost(null);
+      const spot = editor.spotAt(e.clientX, e.clientY);
+      setGhost(spot && (mode === 'chords' || spot.inBand) ? spot : null);
+    };
+    const onLeave = () => setGhost(null);
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Element;
+      if (target.closest('.chord-label, .picker') || e.button !== 0) return;
+      setGhost(null);
+      const spot = editor.spotAt(e.clientX, e.clientY);
+      const wasOpen = editor.getSnapshot().picker !== null;
+      if (spot && !e.shiftKey && (mode === 'chords' || (spot.inBand && !wasOpen))) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPreview('');
+        editor.openPicker(spot);
+        return;
+      }
+      editor.closePicker();
+      if (!target.closest('.block')) {
+        e.preventDefault();
+        e.stopPropagation();
+        editor.focusNearest(e.clientX, e.clientY);
+      }
+    };
+    paper.addEventListener('pointermove', onMove);
+    paper.addEventListener('pointerleave', onLeave);
+    paper.addEventListener('mousedown', onDown, true);
+    return () => {
+      paper.removeEventListener('pointermove', onMove);
+      paper.removeEventListener('pointerleave', onLeave);
+      paper.removeEventListener('mousedown', onDown, true);
+    };
+  }, [editor, mode]);
+
+  const finish = useCallback(() => {
+    if (mode === 'text') editor.view.focus();
+  }, [editor, mode]);
+
+  const { fontSize } = settings;
+  const chordSize = fontSize * 0.95;
+  const chordHeight = fontSize * 1.3;
+  const shown = layout.chords.map((c) => {
+    if (drag?.id === c.id && drag.spot) return { ...c, x: drag.spot.x, y: drag.spot.y };
+    if (picker?.editing === c.id && preview) return { ...c, symbol: preview };
+    return c;
+  });
+
+  return (
+    <div ref={root} className="chord-layer" data-mode={mode} style={{ fontSize: chordSize }}>
+      {shown.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          tabIndex={-1}
+          className="chord-label"
+          data-selected={selectedChord === c.id}
+          data-dragging={drag?.id === c.id && drag.moved}
+          style={{ left: c.x, top: c.y, lineHeight: `${chordHeight}px` }}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            editor.closePicker();
+            setDrag({ id: c.id, startX: e.clientX, startY: e.clientY, grabX: editor.toSheet(e.clientX, 0).x - c.x, spot: null, moved: false });
+          }}
+          onPointerMove={(e) => {
+            if (!drag || drag.id !== c.id) return;
+            if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 3) return;
+            const spot = editor.spotAt(e.clientX - drag.grabX * scale, e.clientY);
+            setDrag({ ...drag, moved: true, spot: spot ?? drag.spot });
+          }}
+          onPointerUp={() => {
+            if (!drag || drag.id !== c.id) return;
+            setDrag(null);
+            if (drag.moved) {
+              if (drag.spot) editor.moveChord(c.id, drag.spot);
+              editor.selectChord(c.id);
+            } else {
+              setPreview('');
+              editor.editChord(c.id);
+            }
+          }}
+          onPointerCancel={() => setDrag(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            editor.editChord(c.id);
+          }}
+          onFocus={() => editor.selectChord(c.id)}
+          onKeyDown={(e) => {
+            const step = e.shiftKey ? 5 : 1;
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              editor.deleteChord(c.id);
+              editor.view.focus();
+            } else if (e.key === 'ArrowLeft') editor.nudgeChord(c.id, -step);
+            else if (e.key === 'ArrowRight') editor.nudgeChord(c.id, step);
+            else if (e.key === 'Enter') editor.editChord(c.id);
+            else if (e.key === 'Escape') setDrag(null);
+            else return;
+            e.preventDefault();
+          }}
+        >
+          {c.symbol}
+        </button>
+      ))}
+      {picker && !picker.editing ? (
+        <span className="ghost" data-screen-only data-open style={{ left: picker.spot.x, top: picker.spot.y, lineHeight: `${chordHeight}px` }}>{preview || '\u00a0'}</span>
+      ) : (
+        ghost && !drag && !picker && <span className="ghost" data-screen-only style={{ left: ghost.x, top: ghost.y, lineHeight: `${chordHeight}px` }}>+</span>
+      )}
+      {picker && (
+        <div className="unscaled" style={{ transform: `scale(${1 / scale})` }}>
+          <ChordPicker
+            key={`${picker.spot.pos}/${picker.spot.x}/${picker.editing}`}
+            picker={picker}
+            used={usedChords}
+            scale={scale}
+            offset={fontSize * 2.6 * scale}
+            t={t}
+            onPreview={setPreview}
+            onCommit={(s) => {
+              editor.commitPicker(s);
+              finish();
+            }}
+            onDelete={() => {
+              editor.closePicker();
+              editor.deleteChord(picker.editing!);
+              finish();
+            }}
+            onClose={() => {
+              editor.closePicker();
+              finish();
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+

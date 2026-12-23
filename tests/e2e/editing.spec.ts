@@ -1,0 +1,122 @@
+import { chord, expect, line, openFile, openSong, test } from './app';
+
+const texts = (app: import('@playwright/test').Page) => app.locator('.block.line').allTextContents();
+const paste = (app: import('@playwright/test').Page, text: string) =>
+  app.evaluate((t) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', t);
+    document.querySelector('.ProseMirror')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+
+test('Enter, Backspace and Delete split and join lines and keep the chords', async ({ app }) => {
+  await openSong(app, { lines: [{ text: 'שלום עולם', chords: [{ at: 0, symbol: 'C' }, { at: 5, symbol: 'G' }] }, 'סוף'] });
+  await line(app, 0).click();
+  await app.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await app.keyboard.press('ArrowLeft');
+  await app.keyboard.press('Enter');
+  expect(await texts(app)).toEqual(['שלום ', 'עולם', 'סוף']);
+  await expect(line(app, 1).locator('[data-chord]')).toHaveCount(1);
+  await app.keyboard.press('Backspace');
+  expect(await texts(app)).toEqual(['שלום עולם', 'סוף']);
+  await expect(app.locator('.chord-label')).toHaveText(['C', 'G']);
+  await app.keyboard.press('End');
+  await app.keyboard.press('Delete');
+  expect(await texts(app)).toEqual(['שלום עולםסוף']);
+});
+
+test('Enter at the start of a line opens a line above it, chords included', async ({ app }) => {
+  await openSong(app, { lines: [{ text: 'שלום', chords: [{ at: 1, symbol: 'C' }] }] });
+  await line(app, 0).click();
+  await app.keyboard.press('Home');
+  await app.keyboard.press('Enter');
+  expect(await texts(app)).toEqual(['', 'שלום']);
+  await expect(line(app, 1).locator('[data-chord]')).toHaveCount(1);
+});
+
+test('arrows move between lines and columns', async ({ app }) => {
+  await openSong(app, { lines: ['אחת', 'שתיים', { text: 'שלוש', columnBreak: true }] });
+  await line(app, 0).click();
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('End');
+  await app.keyboard.type('!');
+  expect(await texts(app)).toEqual(['אחת', 'שתיים', 'שלוש!']);
+});
+
+test('pasting a whole song gives one line per row, with section names', async ({ app }) => {
+  await line(app, 0).click();
+  await paste(app, '[בית]\r\nשורה ראשונה\r\n\r\nשורה שנייה\r\n');
+  expect(await texts(app)).toEqual(['בית', 'שורה ראשונה', '', 'שורה שנייה']);
+  await expect(line(app, 0)).toHaveAttribute('data-kind', 'section');
+  await app.keyboard.type(' סוף');
+  expect((await texts(app))[3]).toBe('שורה שנייה סוף');
+});
+
+test('typing [name] makes a section', async ({ app }) => {
+  await line(app, 0).click();
+  await app.keyboard.type('[פזמון]');
+  await expect(line(app, 0)).toHaveText('פזמון');
+  await expect(line(app, 0)).toHaveAttribute('data-kind', 'section');
+});
+
+test('title, artist and first line: Enter moves on', async ({ app }) => {
+  await app.locator('.block.title').click();
+  await app.keyboard.type('השיר שלי');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('אני');
+  await app.keyboard.press('Enter');
+  await app.keyboard.type('מילים');
+  await expect(app.locator('.block.title')).toHaveText('השיר שלי');
+  await expect(app.locator('.block.artist')).toHaveText('אני');
+  await expect(line(app, 0)).toHaveText('מילים');
+});
+
+test('undo covers layout changes and hides nothing', async ({ app }) => {
+  await openSong(app, { lines: ['אחת', { text: 'שתיים', columnBreak: true }, { text: 'שלוש', columnBreak: true }], settings: { columns: 3 } });
+  await app.getByRole('button', { name: '2 עמודות' }).click();
+  await expect(app.locator('.page')).toHaveCount(2);
+  await app.keyboard.press('Control+z');
+  await app.getByRole('button', { name: 'ביטול', exact: true }).click({ timeout: 500 }).catch(() => {});
+  await expect(app.locator('.page')).toHaveCount(1);
+  expect(await texts(app)).toEqual(['אחת', 'שתיים', 'שלוש']);
+});
+
+test('work is saved while typing and is there after a refresh', async ({ app }) => {
+  await app.locator('.block.title').click();
+  await app.keyboard.type('ראשון');
+  await app.waitForTimeout(600);
+  await app.keyboard.type(' ושני');
+  await app.getByRole('button', { name: 'הגדלת הגופן' }).click();
+  await app.reload();
+  await expect(app.locator('.block.title')).toHaveText('ראשון ושני');
+  await expect(app.locator('.stepper .value').nth(1)).toHaveText('15');
+});
+
+test('songs are listed, opened, deleted and brought back', async ({ app }) => {
+  await openSong(app, { title: 'שיר א', lines: ['א'] });
+  await openSong(app, { title: 'שיר ב', lines: ['ב'] });
+  await app.getByRole('button', { name: 'השירים שלי' }).click();
+  await expect(app.locator('.library li')).toHaveCount(2);
+  await app.locator('.library .song', { hasText: 'שיר א' }).click();
+  await expect(app.locator('.block.title')).toHaveText('שיר א');
+  await app.getByRole('button', { name: 'השירים שלי' }).click();
+  await app.getByRole('button', { name: 'מחיקה: שיר א' }).click();
+  await expect(app.locator('.library li')).toHaveCount(1);
+  await app.getByRole('button', { name: 'ביטול המחיקה' }).click();
+  await expect(app.locator('.library li')).toHaveCount(2);
+});
+
+test('a broken file is refused and the open song is untouched', async ({ app }) => {
+  await openSong(app, { title: 'שלי', lines: ['א'] });
+  await openFile(app, '{"pages":"x"}');
+  await expect(app.locator('.toast')).toContainText('לא נראה כמו שיר');
+  await expect(app.locator('.block.title')).toHaveText('שלי');
+  await expect(chord(app, 0)).toHaveCount(0);
+});
+
+test('the interface switches to English and back', async ({ app }) => {
+  await app.getByRole('button', { name: 'English' }).click();
+  await expect(app.getByRole('button', { name: 'Save PDF' })).toBeVisible();
+  await app.reload();
+  await expect(app.getByRole('button', { name: 'New song' })).toBeVisible();
+});

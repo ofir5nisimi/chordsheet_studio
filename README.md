@@ -1,106 +1,56 @@
-# Guitar Chords Sheet (Chordsheet Studio)
+# ChordSheet Studio
 
-A professional web application for creating guitar chord sheets with lyrics. Built with React, TypeScript, and Vite.
+A web app for writing song sheets with chords, in Hebrew and English. What you see on the page is what you print.
 
-**Live Demo:** [https://ofir5nisimi.github.io/chordsheet_studio/](https://ofir5nisimi.github.io/chordsheet_studio/)
+**Live site:** [ofir5nisimi.github.io/chordsheet_studio](https://ofir5nisimi.github.io/chordsheet_studio/)
 
-## Features
+## What it does
 
-### Core Functionality
-- **A4 Format Document Editing** - Professional page layout with accurate print dimensions
-- **Two/Three Column Layout** - Toggle between 2 and 3 column layouts for optimal space usage
-- **Precise Chord Positioning** - Click anywhere on lyrics to add chords with exact positioning
-- **Horizontal Chord Dragging** - Fine-tune chord positions by dragging left/right
-- **Comprehensive Chord Database** - All major, minor, 7th, and extended chords with search functionality
+- **Exact chords.** Click above any point of a line and the chord is placed at that point. Drag it, nudge it with the arrow keys, or click it to change it. Chords stay with their word when the text changes.
+- **Real pages.** The song is one continuous text. When a column is full it goes on in the next column, and then on a new A4 page. *Fit to one page* shrinks the font just enough.
+- **One layout for everything.** Screen, print and PDF use the same measured positions and the same bundled fonts. The PDF has real text, not a picture.
+- **Nothing to save.** Every change is stored in the browser. Songs can also be saved to and opened from a file, including files from the previous version.
+- Transpose, section names, copying chords between verses, 1 to 3 columns, right-to-left and left-to-right songs, full undo.
 
-### Transposition
-- **Chord Transposition** - Transpose all chords up or down by -12 to +12 semitones
-- **Smart Accidental Handling** - Automatically uses sharps or flats based on musical context
-- **Slash Chord Support** - Correctly transposes slash chords (e.g., Am/G → Bm/A)
+## Keys
 
-### Language Support
-- **RTL/LTR Toggle** - Full support for right-to-left languages (Hebrew, Arabic)
-- **Bidirectional Text** - Proper handling of mixed direction content
-- **Interface Mirroring** - UI adapts to selected text direction
-
-### File Management
-- **Save/Load Documents** - Save chord sheets locally and load them later
-- **Export to JSON** - Export documents for backup or sharing
-- **Import from JSON** - Import previously exported documents
-- **Auto-save** - Automatic saving to prevent data loss
-
-### Editing Features
-- **Undo/Redo** - Full history support with keyboard shortcuts (Ctrl+Z / Ctrl+Y)
-- **Copy/Paste** - Standard clipboard operations for lyrics
-- **Multi-line Editing** - Per-line chord and lyrics editing
-- **Chord Deletion** - Easy removal of individual chords
-
-### Output
-- **Print Support** - Clean print output matching A4 format
-- **PDF Export** - Export chord sheets as PDF documents
-
-## Technology Stack
-
-- **Frontend:** React 19 with TypeScript
-- **Build Tool:** Vite 7
-- **Styling:** CSS with A4 page layout simulation
-- **Deployment:** GitHub Pages
+| Key | Action |
+| --- | --- |
+| Ctrl+K | Chord at the cursor |
+| Ctrl+Enter | Move to the next column |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+O | My songs |
+| Ctrl+P | Print |
+| `[Chorus]` | Typing a name in brackets makes a section |
+| Arrows, Shift+arrows, Delete on a selected chord | Move by 1 or 5 pixels, delete |
 
 ## Development
 
-### Prerequisites
-- Node.js 18+
-- npm or yarn
+Needs Node.js 20 or newer. The browser tests use the installed Google Chrome.
 
-### Installation
 ```bash
 npm install
-```
-
-### Development Server
-```bash
-npm run dev
-```
-Opens the app at http://localhost:5173/chordsheet_studio/
-
-### Build
-```bash
+npm run dev        # http://localhost:5173/chordsheet_studio/
+npm test           # unit tests
 npm run build
+npm run test:e2e   # browser tests on the built app
+npm run deploy     # publishes to GitHub Pages
 ```
 
-### Deploy to GitHub Pages
-```bash
-npm run deploy
-```
+## How it is built
 
-## Project Structure
+| Folder | Contents |
+| --- | --- |
+| `src/song` | The song document, files, storage, and conversion of old files |
+| `src/music` | Reading, transposing and suggesting chords |
+| `src/editor` | Text editing (ProseMirror), page flow, and placing chords |
+| `src/output` | Print and PDF, both made from a snapshot of the screen |
+| `src/ui` | The interface |
+| `tools` | Script that draws the ♯ ♭ ♮ signs |
 
-```
-src/
-├── components/          # React components
-│   ├── A4Page.tsx       # A4 document page component
-│   ├── ChordDropdown.tsx # Chord selection dropdown
-│   ├── FileDialog.tsx   # File operations dialog
-│   └── LyricsEditor.tsx # Lyrics text editor with chord support
-├── data/
-│   └── chords.ts        # Comprehensive chord database
-├── styles/              # CSS stylesheets
-├── types/               # TypeScript type definitions
-├── utils/
-│   ├── storage.ts       # Local storage utilities
-│   └── transpose.ts     # Chord transposition logic
-├── App.tsx              # Main application component
-└── main.tsx             # Application entry point
-```
+A chord is a mark on a letter plus a small distance from that letter's centre, so it follows the text and still sits exactly where it was placed. `src/editor/flow.ts` alone decides which column and page each line goes to.
 
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-|----------|--------|
-| Ctrl+Z | Undo |
-| Ctrl+Y | Redo |
-| Ctrl+S | Save document |
-| Ctrl+P | Print |
+The text font is [Heebo](https://github.com/OdedEzer/heebo), under the SIL Open Font License (`src/assets/fonts/Heebo-OFL.txt`).
 
 ## Author
 
@@ -108,4 +58,4 @@ src/
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details
+MIT, see [LICENSE](LICENSE).
