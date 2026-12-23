@@ -3,6 +3,7 @@ const he = {
   songs: 'השירים שלי', newSong: 'שיר חדש', untitled: 'שיר ללא שם', search: 'חיפוש',
   noMatch: 'לא נמצא שיר מתאים.',
   remove: 'מחיקה', removed: 'השיר נמחק', undoRemove: 'ביטול המחיקה', close: 'סגירה',
+  play: 'נגינה', playHint: 'השיר לבד על כל המסך, עם גלילה אוטומטית', roll: 'התחלת הגלילה', pause: 'עצירת הגלילה', speed: 'מהירות', slower: 'לאט יותר', faster: 'מהר יותר', letters: 'אותיות', stopPlaying: 'יציאה מהנגינה',
   pasteSong: 'הדבקת שיר', pasteHint: 'העתיקו שיר עם אקורדים מאתר, מהודעה או ממסמך, והדביקו אותו כאן. כל אקורד יעמוד מעל האות שלו.', pasteHere: 'הדביקו כאן את השיר', makeSong: 'יצירת השיר',
   chordsFound: (n: number) => (n === 1 ? 'זוהה אקורד אחד' : `זוהו ${n} אקורדים`), noChords: 'השיר נוסף בלי אקורדים, כי לא נמצאו כאלה בטקסט', capo: 'קאפו', capoUp: 'קאפו סריג אחד למעלה', capoDown: 'קאפו סריג אחד למטה', noCapo: 'ללא', played: (key: string) => `מנגנים אקורדים של ${key}`,
   importFile: 'פתיחת קובץ', exportFile: 'שמירת השיר כקובץ', importOld: (n: number) => `העתקת ${n} שירים מהגרסה הישנה`,
@@ -16,6 +17,7 @@ const he = {
   helpItems: [
     ['שיר מהאינטרנט', 'העתיקו אותו עם האקורדים ולחצו הדבקת שיר ברשימת השירים. אפשר גם להדביק ישר לתוך הדף.'],
     ['קאפו', 'בחרו סריג, והדף יציג את האקורדים שמנגנים איתו. הסולם שנשמע לא משתנה.'],
+    ['נגינה', 'לחצו נגינה, ואז נגיעה בכל מקום במסך מתחילה ועוצרת את הגלילה. המהירות נשמרת לכל שיר.'],
     ['הוספת אקורד', 'עברו למצב אקורדים ולחצו בדיוק מעל האות. גם במצב מילים אפשר ללחוץ בשורת האקורדים.'],
     ['הזזה, שינוי ומחיקה', 'גררו אקורד למקום אחר, או לחצו עליו כדי לשנות או למחוק.'],
     ['בית עם אותם אקורדים', 'לחצו על שלוש הנקודות ליד שם הבית ובחרו שכפול. האקורדים נשארים, ורק המילים מתחלפות.'],
@@ -52,6 +54,7 @@ const en: Strings = {
   songs: 'My songs', newSong: 'New song', untitled: 'Untitled song', search: 'Search',
   noMatch: 'No matching song.',
   remove: 'Delete', removed: 'Song deleted', undoRemove: 'Undo delete', close: 'Close',
+  play: 'Play', playHint: 'The song alone on the whole screen, rolling by itself', roll: 'Start rolling', pause: 'Stop rolling', speed: 'Speed', slower: 'Slower', faster: 'Faster', letters: 'Letters', stopPlaying: 'Leave the play screen',
   pasteSong: 'Paste a song', pasteHint: 'Copy a song with chords from a website, a message or a document and paste it here. Every chord will stand above its letter.', pasteHere: 'Paste the song here', makeSong: 'Create the song',
   chordsFound: (n) => (n === 1 ? 'One chord found' : `${n} chords found`), noChords: 'The song was added without chords, because none were found in the text', capo: 'Capo', capoUp: 'Capo one fret up', capoDown: 'Capo one fret down', noCapo: 'None', played: (key) => `Play the chords of ${key}`,
   importFile: 'Open a file', exportFile: 'Save this song as a file', importOld: (n) => `Copy ${n} songs from the old version`,
@@ -65,6 +68,7 @@ const en: Strings = {
   helpItems: [
     ['A song from the web', 'Copy it with its chords and press Paste a song in the list of songs. You can also paste straight into the page.'],
     ['Capo', 'Choose a fret, and the page shows the chords to play with it. The key that is heard stays the same.'],
+    ['Playing', 'Press Play, and then a tap anywhere on the screen starts and stops the rolling. Every song keeps its own speed.'],
     ['Add a chord', 'Switch to Chords and click exactly above the letter. In Lyrics you can also click in a row of chords.'],
     ['Move, change, delete', 'Drag a chord to another place, or click it to change or delete it.'],
     ['A verse with the same chords', 'Click the three dots next to the section name and choose Duplicate. The chords stay and only the words change.'],

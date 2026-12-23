@@ -13,15 +13,18 @@ import { measureOf, readSongText, textRows, toHeard } from '../song/paste';
 import { makeSong, newId, readSong } from '../song/schema';
 import { Columns, PhoneBar, TopBar, Zoom, type SaveState } from './Bars';
 import { Help } from './Help';
-import { isTouch, PHONE, useMedia } from './hooks';
+import { isTouch, PHONE, PLAY_SIZES, useMedia } from './hooks';
 import { Panel } from './Panel';
 import { PasteSong } from './PasteSong';
+import { Play } from './Play';
 import { Sheet } from './Sheet';
 import { SongsDrawer, SongsPane, type SongsProps } from './Songs';
 import { STRINGS, type Language } from './strings';
 
 /** Letters of a song on a phone, in screen pixels. */
 const READING_SIZE = 16;
+/** Widest text on the play screen, in letters' heights, so that the eyes do not have to travel. */
+const PLAY_WIDTH = 34;
 
 interface Current {
   id: string;
@@ -71,6 +74,11 @@ export function App() {
   const [pasting, setPasting] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [showPaper, setShowPaper] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [playSize, setPlaySize] = useState(() => {
+    const kept = Number(localStorage.getItem('chordsheet:play-size'));
+    return kept >= PLAY_SIZES.min && kept <= PLAY_SIZES.max ? kept : matchMedia(PHONE).matches ? 20 : 28;
+  });
   const [printing, setPrinting] = useState(false);
   const [toast, setToast] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,12 +87,16 @@ export function App() {
   const [zoom, setZoom] = useState<number | null>(null);
   const fontSize = useSyncExternalStore(editor?.subscribe ?? never, () => editor?.getSnapshot().settings.fontSize ?? 14);
   // A phone shows the song as one column of large letters. The pages are still what is printed.
-  const reads = phone && !showPaper;
-  const base = reads ? READING_SIZE / fontSize : Math.min(1, Math.max(0.3, (room - (phone ? 16 : 64)) / PAGE_W));
-  const scale = zoom ?? base;
+  const reads = playing || (phone && !showPaper);
+  const base = playing ? playSize / fontSize : reads ? READING_SIZE / fontSize : Math.min(1, Math.max(0.3, (room - (phone ? 16 : 64)) / PAGE_W));
+  const scale = playing ? base : (zoom ?? base);
   const reading = useMemo(
-    () => (reads && !printing ? { width: room / scale, margin: 16 / scale, minHeight: window.screen.height / scale } : null),
-    [reads, printing, room, scale],
+    () => {
+      if (!reads || printing) return null;
+      const margin = playing ? Math.max(16, (room - PLAY_WIDTH * playSize) / 2) : 16;
+      return { width: room / scale, margin: margin / scale, top: (playing ? 24 : margin) / scale, minHeight: (playing ? 0 : window.screen.height) / scale };
+    },
+    [reads, playing, playSize, printing, room, scale],
   );
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -281,6 +293,43 @@ export function App() {
     setToast({ text: song ? t.chordsFound(song.chords) : t.noChords });
   };
 
+  // ---- Playing -----------------------------------------------------------------------------
+
+  const placeBefore = useRef(0);
+  const play = () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    editor!.closePicker();
+    editor!.setLocked(true);
+    setPanelOpen(false);
+    placeBefore.current = scrollerOf(stage.current!).scrollTop;
+    setPlaying(true);
+    // Not every browser has it, and the song fills the window anyway.
+    void document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+  const stopPlaying = useCallback(() => {
+    editor!.setLocked(false);
+    setPlaying(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  }, [editor]);
+  const wasPlaying = useRef(false);
+  useLayoutEffect(() => {
+    if (playing === wasPlaying.current) return;
+    wasPlaying.current = playing;
+    scrollerOf(stage.current!).scrollTop = playing ? 0 : placeBefore.current;
+  }, [playing]);
+  useEffect(() => {
+    if (!playing) return;
+    // The back button of a phone and Escape leave the full screen first.
+    const onChange = () => document.fullscreenElement || stopPlaying();
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, [playing, stopPlaying]);
+  const scroller = useCallback(() => scrollerOf(stage.current!), []);
+  const chooseSize = (size: number) => {
+    localStorage.setItem('chordsheet:play-size', String(size));
+    setPlaySize(size);
+  };
+
   const removeSong = (removed: StoredSong) => {
     if (removed.id === songId) flush();
     const song = loadSong(removed.id) ?? removed;
@@ -407,7 +456,7 @@ export function App() {
   );
 
   return (
-    <div className="app" dir={t.dir} data-size={phone ? 'phone' : wide ? 'wide' : 'medium'}>
+    <div className="app" dir={t.dir} data-size={phone ? 'phone' : wide ? 'wide' : 'medium'} data-playing={playing || undefined}>
       {wide && songsDocked && <SongsPane {...list} />}
       <div className="work">
         {editor && (phone
@@ -419,6 +468,7 @@ export function App() {
               panelOpen={panelOpen}
               onSongs={toggleSongs}
               onMode={chooseMode}
+              onPlay={play}
               onPanel={() => {
                 (document.activeElement as HTMLElement | null)?.blur();
                 editor.closePicker();
@@ -426,8 +476,8 @@ export function App() {
               }}
             />
           )
-          : <TopBar editor={editor} t={t} saveState={saveState} songsOpen={wide && songsDocked} onSongs={toggleSongs} />)}
-        <main ref={stage} className="stage" dir="ltr" data-reading={reads} onScroll={(e) => {
+          : <TopBar editor={editor} t={t} saveState={saveState} songsOpen={wide && songsDocked} onSongs={toggleSongs} onPlay={play} />)}
+        <main ref={stage} className="stage" dir="ltr" tabIndex={playing ? -1 : undefined} data-reading={reads} onScroll={(e) => {
           const { scrollWidth, clientWidth, scrollLeft } = e.currentTarget;
           across.current = scrollWidth > clientWidth ? scrollLeft / (scrollWidth - clientWidth) : null;
         }}>
@@ -435,8 +485,9 @@ export function App() {
             <Sheet initialDoc={initial.doc} scale={printing ? 1 : scale} reading={reading} selectOnly={phone && panelOpen} t={t} onReady={onReady} onToast={showText} />
           </SizedSheet>
         </main>
-        {!phone && zoomControl}
-        {phone && (panelOpen ? panel : editor && <Columns editor={editor} t={t} />)}
+        {playing && editor && <Play editor={editor} t={t} size={playSize} scroller={scroller} onSize={chooseSize} onClose={stopPlaying} />}
+        {!phone && !playing && zoomControl}
+        {phone && !playing && (panelOpen ? panel : editor && <Columns editor={editor} t={t} />)}
       </div>
       {!phone && panel}
       <input

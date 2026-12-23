@@ -68,6 +68,7 @@ export interface Layout {
 export interface Reading {
   width: number;
   margin: number;
+  top: number;
   minHeight: number;
 }
 
@@ -291,6 +292,17 @@ export class SheetEditor {
     this.view.dom.inputMode = on ? 'text' : 'none';
   }
 
+  /** While the song is played it can not be changed by mistake. */
+  setLocked(on: boolean) {
+    this.view.setProps({ editable: () => !on });
+    if (on) this.view.dom.blur();
+  }
+
+  /** Kept with the song, but not something to undo. */
+  setSpeed(speed: number) {
+    this.view.dispatch(this.view.state.tr.setDocAttribute('speed', speed).setMeta('addToHistory', false));
+  }
+
   setMode(mode: Mode) {
     this.mode = mode;
     this.picker = null;
@@ -350,6 +362,7 @@ export class SheetEditor {
     const root = this.view.dom as HTMLElement;
     const { reading } = this;
     const margin = paper ? MARGIN : reading!.margin;
+    const top = paper ? MARGIN : reading!.top;
     const fullWidth = (paper ? PAGE_W : reading!.width) - 2 * margin;
     const width = paper ? columnWidth(columns) : fullWidth;
     const blocks: { dom: HTMLElement; node: Node; pos: number; rowHeight: number; space: number; hasChords: boolean; hasWords: boolean }[] = [];
@@ -385,7 +398,7 @@ export class SheetEditor {
       gap: i && this.doc.child(i + 1).content.size ? fontSize * TEXT_ROW : 0,
       keepWithNext: b.node.attrs.kind === 'section',
     }));
-    let bottom = margin + headerHeight;
+    let bottom = top + headerHeight;
     const { slots, pages } = paper
       ? flow(items, columns, headerHeight)
       : {
@@ -400,7 +413,7 @@ export class SheetEditor {
     const boxes = blocks.map((b, i): Box => {
       const base = { pos: b.pos, rows: rows[i], rowHeight: b.rowHeight, hasChords: b.hasChords, hasWords: b.hasWords };
       if (i < 2) {
-        const y = margin + (i ? rows[0] * TITLE_ROW : 0);
+        const y = top + (i ? rows[0] * TITLE_ROW : 0);
         return { ...base, page: 0, column: -1, x: margin, y, width: fullWidth, isLine: false };
       }
       const slot = slots[i - 2];

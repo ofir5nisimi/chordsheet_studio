@@ -131,7 +131,10 @@ test('chords that stand close together get just enough space not to touch', asyn
   const boxes = await app.locator('.chord-label').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
   expect(boxes).toHaveLength(5);
   for (const [a, b] of [[0, 1], [1, 2]]) expect(boxes[a].left - boxes[b].right).toBeGreaterThan(2);
-  await overLetter(app, 1, 0, 4);
+  const [middle, letter, gap] = [await centerX(chord(app, 1)), (await letters(line(app, 0)))[4], await line(app, 0).evaluate((e) => parseFloat(getComputedStyle(e).letterSpacing))];
+  expect(gap).toBeGreaterThan(0);
+  // The added space is on the right of the letter.
+  expect(Math.abs(middle - (letter.x - gap / 2))).toBeLessThan(0.7);
   // A line with room is left as it was.
   expect(await line(app, 1).evaluate((e) => getComputedStyle(e).letterSpacing)).toMatch(/normal|^0px/);
 });

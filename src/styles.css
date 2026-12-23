@@ -264,3 +264,21 @@ body:has(.docked) [data-size='phone'] .stage { padding-bottom: 220px; }
 .paste-song p { margin: 6px 0 14px; color: var(--soft); }
 .paste-song .primary { width: 100%; }
 .paste-song textarea { display: block; width: 100%; height: min(38dvh, 300px); margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font: 400 16px/1.5 'Interface', sans-serif; resize: vertical; }
+
+/* Play screen: only the song. What is hidden stays in place, so leaving it brings back the same view. */
+[data-playing] :is(.topbar, .songs, .panel, .toast) { display: none; }
+.app[data-playing] .stage { padding: 0 0 45vh; background: #fff; outline: 0; cursor: default; }
+[data-playing] .sheet * { pointer-events: none !important; }
+[data-playing] .sheet-size { margin: 0; }
+[data-playing] :is(.section-tools, .line-tools, .selected-row, .ghost) { display: none !important; }
+[data-playing] .ProseMirror { caret-color: transparent; user-select: none; -webkit-user-select: none; }
+.player { position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); inset-inline: 0; width: max-content; margin: 0 auto; display: flex; align-items: flex-end; gap: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--float); z-index: 8; transition: opacity 0.25s; }
+.player[data-hidden='true'] { opacity: 0; pointer-events: none; }
+.player button { min-height: 44px; }
+.player .icon { flex: none; width: 44px; }
+.player > .primary { width: 56px; }
+.player .control { display: grid; justify-items: center; gap: 2px; }
+.player .control > span { font-size: 12px; line-height: 1.2; color: var(--soft); }
+.player .value { min-width: 30px; }
+@media (max-width: 385px) { .player { gap: 8px; padding: 6px; } .player .icon { width: 38px; } .player > .primary { width: 46px; } }
+@media (max-width: 400px) { [data-size='phone'] .topbar .segmented button { padding: 0 10px; } [data-size='phone'] .topbar .icon { width: 38px; } }

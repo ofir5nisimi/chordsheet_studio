@@ -11,6 +11,9 @@ A web app for writing song sheets with chords, in Hebrew and English. What you s
 - **One layout for everything.** Screen, print and PDF use the same measured positions and the same bundled fonts. The PDF has real text, not a picture.
 - **Nothing to save.** Every change is stored in the browser. One song or all songs can also be saved to and opened from a file, including files from the previous version.
 - **Phone.** On a small screen the song is one column of large letters. Print and PDF still use the A4 pages.
+- **Songs from the web.** Paste text copied from a chord site, a message or a document. Chords above the words or inside them (`[Am]`) are found and placed above the letter they stood on.
+- **Capo.** Choose a fret and the page shows the chords to play. The capo is written on the page and in print.
+- **Play screen.** The song alone in large letters, rolling at a speed that is kept with each song. A tap anywhere starts and stops it, and the screen stays on.
 - **Repeating verses.** Duplicate or copy a whole section with its chords from the three dots next to its name, then type or paste the new words. The chords stay where they are while the words change.
 - **Repeating chord lines.** Point at a line to copy its chords, point at another to paste them, then drag each chord to its word.
 - **Room for many chords.** The letters of a single line can be spaced out, so every chord fits above its own syllable.

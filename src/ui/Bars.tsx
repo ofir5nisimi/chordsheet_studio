@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import { ChevronDown, ListMusic, Minus, PanelRight, Plus, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
+import { ChevronDown, ListMusic, Minus, PanelRight, Play, Plus, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
 import type { Mode, SheetEditor } from '../editor/SheetEditor';
 import { aboveKeyboard, keepFocus, useEditor } from './hooks';
 import type { Strings } from './strings';
@@ -43,9 +43,10 @@ interface TopBarProps {
   saveState: SaveState;
   songsOpen: boolean;
   onSongs: () => void;
+  onPlay: () => void;
 }
 
-export function TopBar({ editor, t, saveState, songsOpen, onSongs }: TopBarProps) {
+export function TopBar({ editor, t, saveState, songsOpen, onSongs, onPlay }: TopBarProps) {
   const { mode } = useEditor(editor);
   return (
     <header className="topbar" onMouseDown={keepFocus}>
@@ -57,6 +58,7 @@ export function TopBar({ editor, t, saveState, songsOpen, onSongs }: TopBarProps
       <History editor={editor} t={t} />
       <AddSection editor={editor} t={t} />
       <SaveNote state={saveState} t={t} />
+      <button title={t.playHint} onClick={onPlay}><Play />{t.play}</button>
     </header>
   );
 }
@@ -66,7 +68,7 @@ function SaveNote({ state, t }: { state: SaveState; t: Strings }) {
 }
 
 /** On a phone everything is in one slim bar, to leave the screen to the song. */
-export function PhoneBar({ editor, t, saveState, panelOpen, onSongs, onMode, onPanel }: { editor: SheetEditor; t: Strings; saveState: SaveState; panelOpen: boolean; onSongs: () => void; onMode: (mode: Mode) => void; onPanel: () => void }) {
+export function PhoneBar({ editor, t, saveState, panelOpen, onSongs, onMode, onPlay, onPanel }: { editor: SheetEditor; t: Strings; saveState: SaveState; panelOpen: boolean; onSongs: () => void; onMode: (mode: Mode) => void; onPlay: () => void; onPanel: () => void }) {
   const { mode } = useEditor(editor);
   return (
     <header className="topbar" onMouseDown={keepFocus}>
@@ -77,6 +79,7 @@ export function PhoneBar({ editor, t, saveState, panelOpen, onSongs, onMode, onP
       </div>
       <span className="space" />
       <History editor={editor} t={t} />
+      <button className="icon quiet" title={t.play} aria-label={t.play} onClick={onPlay}><Play /></button>
       <button className="icon quiet" title={t.settings} aria-label={t.settings} aria-expanded={panelOpen} onClick={onPanel}><SlidersHorizontal /></button>
       {saveState === 'failed' && <SaveNote state={saveState} t={t} />}
     </header>

@@ -17,6 +17,9 @@ export function useMedia(query: string): boolean {
   return useSyncExternalStore(subscribe, () => matchMedia(query).matches);
 }
 
+/** Letters on the play screen, in screen pixels. */
+export const PLAY_SIZES = { min: 14, max: 48 };
+
 export const PHONE = '(max-width: 759px)';
 
 export const isTouch = () => matchMedia('(pointer: coarse)').matches;
