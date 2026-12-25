@@ -99,6 +99,9 @@ const forwardDelete: Command = (state, dispatch) => {
   return true;
 };
 
+/** From the title to the end of the last line, as after Ctrl+A. */
+const allSelected = ({ doc, selection }: EditorState) => selection.from <= 1 && selection.to >= doc.content.size - 1;
+
 /**
  * New words under old chords: when letters are replaced inside their line, the chords above them stay in the song.
  * Here each one only gets some letter to hold on to. The editor then puts it back at the exact place it had.
@@ -142,7 +145,12 @@ const chordKeeper = new Plugin({
   appendTransaction(trs, before, after) {
     if (!trs.some((t) => t.docChanged) || trs.some((t) => t.getMeta('history$'))) return null;
     const tr = after.tr;
-    keepChords(trs, before, tr);
+    if (!allSelected(before)) keepChords(trs, before, tr);
+    else if (!tr.doc.textContent.trim() && tr.doc.childCount === 3) {
+      // The whole song was erased: what is left is an empty page, not an empty section name or a spaced line.
+      const last = tr.doc.lastChild!;
+      if (!last.hasMarkup(lineType)) tr.setNodeMarkup(tr.doc.content.size - last.nodeSize, null, {});
+    }
     const seen = new Set<string>();
     for (const c of chordsIn(tr.doc)) {
       if (seen.has(c.id)) tr.addMark(c.from, c.to, chordType.create({ id: newId(), symbol: c.symbol, dx: c.dx }));

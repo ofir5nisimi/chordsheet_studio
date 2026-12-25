@@ -145,3 +145,26 @@ test('the whole song can be selected, replaced, cut and pasted', async ({ app })
     await expect(app.locator('.chord-label')).toHaveText(['Am', 'G']);
   }
 });
+
+for (const [name, lines] of [
+  ['one line', [{ text: 'הלילה יורד', chords: [{ at: 0, symbol: 'Am' }, { at: 7, symbol: 'G' }] }]],
+  ['only chords', [{ text: ' '.repeat(40), chords: [{ at: 3, symbol: 'Am' }, { at: 30, symbol: 'G' }] }]],
+  ['a section name first', [{ text: 'פתיחה', kind: 'section' as const }, { text: 'הלילה', spacing: 0.4, chords: [{ at: 1, symbol: 'Am' }, { at: 3, symbol: 'G' }] }]],
+] as const) {
+  test(`Ctrl+A and erasing leave an empty page (${name})`, async ({ app }) => {
+    for (const title of ['שם', '']) {
+      for (const key of ['Backspace', 'Delete', 'Control+x', 'x']) {
+        await openSong(app, { title, lines: [...lines] });
+        await line(app, lines.length - 1).click();
+        await app.keyboard.press('Control+a');
+        await app.keyboard.press(key);
+        expect(await app.locator('.block').allTextContents()).toEqual([key === 'x' ? 'x' : '', '', '']);
+        await expect(app.locator('.chord-label')).toHaveCount(0);
+        if (key !== 'x') await expect(line(app, 0)).toHaveAttribute('data-kind', 'lyric');
+        if (key !== 'x') expect(await line(app, 0).evaluate((e) => e.style.letterSpacing)).toBe('');
+        await app.getByRole('button', { name: 'ביטול', exact: true }).click();
+        await expect(app.locator('.chord-label')).toHaveText(['Am', 'G']);
+      }
+    }
+  });
+}
