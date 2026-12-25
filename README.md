@@ -16,6 +16,7 @@ A web app for writing song sheets with chords, in Hebrew and English. What you s
 - **Play screen.** The song alone in large letters, rolling at a speed that is kept with each song. A tap anywhere starts and stops it, and the screen stays on.
 - **Repeating verses.** Duplicate or copy a whole section with its chords from the three dots next to its name, then type or paste the new words. The chords stay where they are while the words change.
 - **Repeating chord lines.** Point at a line to copy its chords, point at another to paste them, then drag each chord to its word.
+- **Even gaps.** In a line without words, such as an intro, one click spaces the chords evenly between the first and the last.
 - **Room for many chords.** The letters of a single line can be spaced out, so every chord fits above its own syllable.
 - Transpose, section names, copying chords between verses, 1 to 3 columns, right-to-left and left-to-right songs, full undo.
 

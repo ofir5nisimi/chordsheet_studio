@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Node } from 'prosemirror-model';
 import { COLUMN_GAP, columnLeft, MARGIN, PAGE_H, PAGE_W } from '../editor/flow';
-import { pageTop, SheetEditor, type Reading, type Spot } from '../editor/SheetEditor';
+import { CHORD_SIZE, pageTop, SheetEditor, type Reading, type Spot } from '../editor/SheetEditor';
 import { ChordPicker } from './ChordPicker';
 import { isTouch, useEditor } from './hooks';
 import { LineTools } from './LineTools';
@@ -164,7 +164,7 @@ function Chords({ editor, scale, selectOnly, t }: { editor: SheetEditor; scale: 
   }, [editor, mode]);
 
   const { fontSize } = settings;
-  const chordSize = fontSize * 0.95;
+  const chordSize = fontSize * CHORD_SIZE;
   const chordHeight = fontSize * 1.3;
   const shown = layout.chords.map((c) => {
     if (drag?.id === c.id && drag.spot) return { ...c, x: drag.spot.x, y: drag.spot.y };

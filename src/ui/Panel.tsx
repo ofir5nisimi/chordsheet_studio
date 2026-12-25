@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { ClipboardPaste, Copy, CopyPlus, FileDown, FileText, Minus, Plus, Printer, X } from 'lucide-react';
+import { AlignHorizontalSpaceBetween, ClipboardPaste, Copy, CopyPlus, FileDown, FileText, Minus, Plus, Printer, X } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
 import { CAPO_MAX, FONT_MAX, FONT_MIN, SPACING_MAX } from '../song/schema';
 import { AddSection } from './Bars';
@@ -149,6 +149,9 @@ function SelectedLine({ editor, t, withSections, onToast }: { editor: SheetEdito
               }}
             ><ClipboardPaste />{t.paste}</button>
           </div>
+          {lines.some((pos) => editor.canSpreadChords(pos)) && (
+            <button className="wide" title={t.spreadHint} onClick={() => editor.spreadChords(lines)}><AlignHorizontalSpaceBetween />{t.spreadChords}</button>
+          )}
         </>
       )}
       <button

@@ -22,6 +22,8 @@ const EMPTY_ROW = 1.9;
 /** Chords without words sit at the bottom of their row, close to the line below. */
 const CHORDS_ONLY_DROP = 0.5;
 const SECTION_SPACE = 0.45;
+/** Letters of the chords, as a multiple of the font size. */
+export const CHORD_SIZE = 0.95;
 /** Part of a row with chords, from its top, that belongs to the chords. */
 const CHORD_BAND = 1.12;
 
@@ -194,6 +196,11 @@ export class SheetEditor {
           ArrowDown: vertical(1, false),
           'Shift-ArrowUp': vertical(-1, true),
           'Shift-ArrowDown': vertical(1, true),
+          'Mod-a': (state, dispatch) => {
+            // From letter to letter, so that every selection has a line at both ends.
+            dispatch?.(state.tr.setSelection(TextSelection.between(state.doc.resolve(1), state.doc.resolve(state.doc.content.size - 1))));
+            return true;
+          },
           'Mod-k': () => this.openPickerAtCursor(),
         }, this.columnAfter, (chords, first, count) => {
           this.loosen(first, count);
@@ -958,6 +965,49 @@ export class SheetEditor {
     this.dispatchChords(tr);
   }
 
+  /** Three chords or more that no word holds in place, as in an intro. */
+  canSpreadChords(line: number): boolean {
+    const node = this.doc.nodeAt(line)!;
+    const words = node.textContent.trimEnd().length;
+    const chords = chordsIn(node);
+    return chords.length > 2 && chords.every((c) => c.from >= words);
+  }
+
+  /** The first and last chords of each line stay where they are. The ones between them get equal gaps, whatever their widths. */
+  spreadChords(lines: number[]) {
+    const { layout } = this.snapshot;
+    const widthOf = this.chordWidths();
+    const { tr } = this.view.state;
+    // From the last line up, so that earlier positions stay valid.
+    for (const pos of lines.filter((l) => this.canSpreadChords(l)).sort((a, b) => b - a)) {
+      const box = this.boxOf(pos);
+      const rows = new Map<number, { chord: ChordAt; x: number; width: number }[]>();
+      for (const chord of chordsIn(this.doc.nodeAt(pos)!)) {
+        const at = layout.chords.find((c) => c.id === chord.id);
+        if (!at) continue;
+        const row = this.rowAt(box, at.y + 1);
+        rows.set(row, [...(rows.get(row) ?? []), { chord, x: at.x, width: widthOf(at.symbol) }]);
+      }
+      const moved: { id: string; symbol: string; row: number; x: number }[] = [];
+      for (const [row, chords] of rows) {
+        chords.sort((a, b) => a.x - b.x);
+        const between = chords.slice(1, -1);
+        const [first, last] = [chords[0], chords[chords.length - 1]];
+        let edge = first.x + first.width / 2;
+        const gap = (last.x - last.width / 2 - edge - between.reduce((sum, c) => sum + c.width, 0)) / (between.length + 1);
+        for (const { chord, width } of between) {
+          moved.push({ id: chord.id, symbol: chord.symbol, row, x: edge + gap + width / 2 });
+          edge += gap + width;
+          tr.removeMark(pos + 1 + chord.from, pos + 1 + chord.to, chordType);
+        }
+      }
+      this.anchorChords(tr, box, moved);
+    }
+    if (tr.doc.eq(this.doc)) return;
+    this.keepCursor(tr);
+    this.dispatchChords(tr);
+  }
+
   // ---- Sections ----------------------------------------------------------------------------
 
   /** The section around a line, as line numbers: from its name to the next name. Without names, up to the empty lines. */
@@ -1087,12 +1137,19 @@ export class SheetEditor {
     return tr;
   }
 
+  /** Measures chords as they are drawn on the page. */
+  private chordWidths() {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = `700 ${this.settings.fontSize * CHORD_SIZE}px ${getComputedStyle(this.view.dom).fontFamily}`;
+    ctx.fontKerning = 'none';
+    return (symbol: string) => ctx.measureText(symbol).width;
+  }
+
   /** Adds letter spacing to pasted lines whose chords would otherwise touch, only as much as they need. */
   loosen(first: number, count: number) {
     const { chords } = this.snapshot.layout;
     const { fontSize } = this.settings;
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = `700 ${fontSize}px ${getComputedStyle(this.view.dom).fontFamily}`;
+    const widthOf = this.chordWidths();
     const { tr } = this.view.state;
     this.doc.forEach((node, pos, index) => {
       if (index < first || index >= first + count || node.attrs.spacing) return;
@@ -1101,7 +1158,7 @@ export class SheetEditor {
       for (let i = 1; i < row.length; i++) {
         const [a, b] = [row[i - 1], row[i]];
         if (Math.abs(a.box.y - b.box.y) > 1) continue;
-        const needed = (ctx.measureText(a.box.symbol).width + ctx.measureText(b.box.symbol).width) / 2 + fontSize * 0.3;
+        const needed = (widthOf(a.box.symbol) + widthOf(b.box.symbol)) / 2 + fontSize * 0.3;
         spacing = Math.max(spacing, (needed - Math.abs(a.box.x - b.box.x)) / (b.at - a.at) / fontSize);
       }
       if (spacing > 0) tr.setNodeAttribute(pos, 'spacing', Math.min(0.6, Math.ceil(spacing * 20) / 20));

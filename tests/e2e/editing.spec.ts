@@ -119,3 +119,29 @@ test('the interface switches to English and back', async ({ app }) => {
   await app.reload();
   await expect(app.getByRole('button', { name: 'New song' })).toBeVisible();
 });
+
+test('the whole song can be selected, replaced, cut and pasted', async ({ app }) => {
+  const song = { title: 'שם', artist: 'אמן', lines: [{ text: 'הלילה יורד', chords: [{ at: 0, symbol: 'Am' }] }, 'שורה', { text: 'סוף', chords: [{ at: 1, symbol: 'G' }] }] };
+  const texts = () => app.locator('.block').allTextContents();
+  const whole = ['שם', 'אמן', 'הלילה יורד', 'שורה', 'סוף'];
+  const selectAll = async () => {
+    await line(app, 1).click();
+    await app.keyboard.press('Control+a');
+  };
+  await openSong(app, song);
+  await selectAll();
+  // Pasting the song over itself gives the same song, with each chord once.
+  await app.keyboard.press('Control+c');
+  await app.keyboard.press('Control+v');
+  expect(await texts()).toEqual(whole);
+  await expect(app.locator('.chord-label')).toHaveText(['Am', 'G']);
+  for (const key of ['Backspace', 'Control+x', 'x']) {
+    await selectAll();
+    await app.keyboard.press(key);
+    expect(await texts()).toEqual([key === 'x' ? 'x' : '', '', '']);
+    await expect(app.locator('.chord-label')).toHaveCount(0);
+    await app.getByRole('button', { name: 'ביטול', exact: true }).click();
+    expect(await texts()).toEqual(whole);
+    await expect(app.locator('.chord-label')).toHaveText(['Am', 'G']);
+  }
+});

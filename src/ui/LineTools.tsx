@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardPaste, Copy, Minus, Plus, UnfoldHorizontal } from 'lucide-react';
+import { AlignHorizontalSpaceBetween, ClipboardPaste, Copy, Minus, Plus, UnfoldHorizontal } from 'lucide-react';
 import type { SheetEditor } from '../editor/SheetEditor';
 import { SPACING_MAX } from '../song/schema';
 import { SPACING_STEP, useEditor, useSpacing, visibleArea } from './hooks';
@@ -51,6 +51,9 @@ export function LineTools({ editor, scale, t, onToast }: { editor: SheetEditor; 
                 onToast(t.pasted);
               }}
             ><ClipboardPaste /></button>
+          )}
+          {editor.canSpreadChords(shown.pos) && (
+            <button title={t.spreadHint} aria-label={t.spreadLine} onClick={() => editor.spreadChords([shown.pos])}><AlignHorizontalSpaceBetween /></button>
           )}
           {shown.hasWords && (
             <button title={t.spacing} aria-label={t.spacing} aria-expanded={spacingLine !== null} onClick={() => setSpacingLine(spacingLine === null ? shown.pos : null)}><UnfoldHorizontal /></button>

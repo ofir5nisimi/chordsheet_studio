@@ -108,6 +108,8 @@ function keepChords(trs: readonly Transaction[], before: EditorState, tr: Transa
   // Lines that were removed or joined take their chords with them.
   if (before.doc.childCount !== tr.doc.childCount) return;
   const present = new Set(chordsIn(tr.doc).map((c) => c.id));
+  const old = new Set(chordsIn(before.doc).map((c) => c.id));
+  const pasted = trs.some((t) => t.getMeta('paste'));
   const held: string[] = [];
   const { anchor, head } = tr.selection;
   for (const chord of chordsIn(before.doc)) {
@@ -116,6 +118,8 @@ function keepChords(trs: readonly Transaction[], before: EditorState, tr: Transa
     const start = tr.doc.resolve(0).posAtIndex($old.index(0)) + 1;
     const line = tr.doc.child($old.index(0));
     if (line.type !== lineType || line.attrs.kind === 'section') continue;
+    // Words that were pasted with their own chords replace the old ones.
+    if (pasted && chordsIn(line).some((c) => !old.has(c.id) && !held.includes(c.id))) continue;
     const taken = new Set(chordsIn(line).map((c) => c.from));
     let best = -1;
     for (let i = 0; i < line.content.size; i++) {
